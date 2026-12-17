@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bonsai — Интерактивное демо сжатия трейсов</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #162033;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --gold: #f59e0b;
+      --gold-soft: rgba(245, 158, 11, 0.16);
+      --green: #34d399;
+      --purple: #a78bfa;
+      --pink: #f472b6;
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.15);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 24px 20px 56px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      margin-bottom: 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    code {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: rgba(15, 23, 42, 0.7);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: #bae6fd;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+    }
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--text);
+      font-family: var(--mono);
+    }
+    .badge.gold {
+      background: var(--gold-soft);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fcd34d;
+    }
+    .badge.accent {
+      background: var(--accent-soft);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: var(--accent);
+    }
+    .badge.green {
+      background: rgba(52, 211, 153, 0.14);
+      border-color: rgba(52, 211, 153, 0.45);
+      color: var(--green);
+    }
+    .badge.red {
+      background: var(--red-soft);
+      border-color: rgba(248, 113, 113, 0.5);
+      color: var(--red);
+    }
+    .step-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .field-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    select {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 13px;
+      font-family: var(--sans);
+      cursor: pointer;
+    }
+    select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .btn {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { border-color: var(--accent); color: var(--accent); }
+    .btn.primary {
+      background: var(--accent);
+      color: #0b1120;
+      border-color: var(--accent);
+      font-weight: 700;
+      padding: 8px 16px;
+      font-size: 13px;
+    }
+    .btn.primary:hover {
+      background: #7dd3fc;
+      border-color: #7dd3fc;
+      color: #0b1120;
+    }
+    .btn:disabled { opacity: 0.55; cursor: wait; }
+    .sample-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+      align-items: center;
+    }
+    .pill-btn {
+      background: var(--panel-alt);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill-btn:hover, .pill-btn.active {
+      color: var(--accent);
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .input-split {
+      display: grid;
+      grid-template-columns: 1.45fr 0.75fr;
+      gap: 14px;
+      align-items: stretch;
+    }
+    @media (max-width: 960px) {
+      .input-split { grid-template-columns: 1fr; }
+    }
+    textarea#trace-input {
+      width: 100%;
+      min-height: 210px;
+      resize: vertical;
+      background: #0b1120;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .drop-zone {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      gap: 8px;
+      padding: 18px 14px;
+      border: 1.5px dashed var(--border);
+      border-radius: 9px;
+      background: var(--panel-alt);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .drop-zone.dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .drop-zone input[type="file"] { display: none; }
+    .error-banner {
+      display: none;
+      margin-top: 12px;
+      padding: 10px 13px;
+      border-radius: 8px;
+      background: var(--red-soft);
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      color: #fecaca;
+      font-size: 13px;
+    }
+    details.formats-box {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    details.formats-box summary { cursor: pointer; font-weight: 600; color: var(--text); }
+    .formats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px;
+      margin-top: 8px;
+    }
+    pre.mini-code {
+      margin: 4px 0 0;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: #0b1120;
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #cbd5e1;
+      overflow-x: auto;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .kpi-value {
+      font-size: 20px;
+      font-weight: 700;
+      margin-top: 2px;
+      color: #f8fafc;
+    }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+      gap: 14px;
+      margin-top: 8px;
+    }
+    .control-item label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .control-item label span.val {
+      color: var(--text);
+      font-family: var(--mono);
+      font-weight: 600;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    svg.chart { width: 100%; height: 255px; display: block; }
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.15fr 0.95fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .two-col { grid-template-columns: 1fr; }
+    }
+    .step-list { display: flex; flex-direction: column; gap: 10px; }
+    .step-item {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--border);
+      border-radius: 9px;
+      padding: 11px 13px;
+    }
+    .step-item.is-peak {
+      background: rgba(245, 158, 11, 0.08);
+      border-color: rgba(245, 158, 11, 0.45);
+      border-left: 4px solid var(--gold);
+    }
+    .step-item.is-error {
+      border-color: rgba(248, 113, 113, 0.35);
+    }
+    .step-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .step-text {
+      font-size: 13.5px;
+      color: #f1f5f9;
+      margin-bottom: 8px;
+      word-break: break-word;
+    }
+    .tool-details {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      margin-bottom: 8px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .mini-bars {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 8px;
+    }
+    .mini-bar-wrap { font-size: 11px; color: var(--muted); }
+    .mini-bar-row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 2px;
+      font-family: var(--mono);
+    }
+    .bar-track {
+      height: 5px;
+      border-radius: 99px;
+      background: #0f172a;
+      overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 99px; }
+    .dp-card {
+      background: rgba(56, 189, 248, 0.07);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      border-radius: 9px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .subtabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+    .subtab-btn {
+      background: var(--panel-alt);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .subtab-btn.active {
+      color: var(--accent);
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    pre.code-box {
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #cbd5e1;
+      overflow-x: auto;
+      max-height: 520px;
+      margin: 0;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Bonsai — Интерактивное демо сжатия трейсов</h1>
+        <p class="subtitle">
+          Локальный Python-движок: загрузите файл или вставьте трейс (текст, JSON, JSONL) и
+          настройте веса скореров в реальном времени.
+        </p>
+      </div>
+      <div id="header-badges" class="step-meta"></div>
+    </header>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Входной трейс и загрузка файла</h2>
+          <div class="subtitle">Поддержка EN / RU / ZH, чистых tool-use логов и гибридных трейсов</div>
+        </div>
+        <div class="toolbar" style="margin-bottom:0">
+          <div class="field-group">
+            <span>Пресет:</span>
+            <select id="preset-select"></select>
+          </div>
+          <div class="field-group">
+            <span>Формат:</span>
+            <select id="format-select">
+              <option value="auto">Auto</option>
+              <option value="text">Plain Text (EN/RU/ZH)</option>
+              <option value="json">JSON</option>
+              <option value="jsonl">JSONL</option>
+            </select>
+          </div>
+          <div class="field-group" id="trace-picker-wrap" style="display:none">
+            <span>Трейс из файла:</span>
+            <select id="trace-index-select"></select>
+          </div>
+          <button class="btn" id="download-template-btn" type="button">Скачать JSON-шаблон</button>
+          <button class="btn primary" id="compress-btn" type="button">Сжать трейс (⌘/Ctrl+Enter)</button>
+        </div>
+      </div>
+
+      <div class="sample-pills" id="sample-pills">
+        <span class="subtitle" style="margin-right:4px">Примеры:</span>
+      </div>
+
+      <div class="input-split">
+        <textarea id="trace-input" spellcheck="false" placeholder="Вставьте сырой текст рассуждений, JSON или JSONL..."></textarea>
+        <label class="drop-zone" id="drop-zone">
+          <input type="file" id="file-input" accept=".txt,.md,.json,.jsonl,.log" />
+          <strong style="font-size:14px;color:var(--accent)">Загрузить файл или перетащить сюда</strong>
+          <span class="subtitle"><code>.txt</code>, <code>.md</code>, <code>.json</code>, <code>.jsonl</code></span>
+          <span class="subtitle" id="uploaded-file-label">Файл не выбран</span>
+        </label>
+      </div>
+
+      <div class="error-banner" id="error-banner"></div>
+
+      <details class="formats-box">
+        <summary>Поддерживаемые форматы входа</summary>
+        <div class="formats-grid">
+          <div>
+            <strong>1. Plain text (<code>str</code>)</strong>
+            <pre class="mini-code">Шаг рассуждения 1.
+Вопрос или гипотеза?
+Итоговое решение: ...</pre>
+          </div>
+          <div>
+            <strong>2. JSON (список строк или <code>{"steps": [...]}</code>)</strong>
+            <pre class="mini-code">{
+  "steps": [
+    {"kind": "thought", "text": "Ищем причину..."},
+    {"kind": "tool_call", "tool_name": "grep_code",
+     "tool_args": {"q": "jwt"}, "tool_output": "src/auth.py:42", "status": "ok"}
+  ]
+}</pre>
+          </div>
+          <div>
+            <strong>3. JSONL (шаги по строкам или коллекция трейсов)</strong>
+            <pre class="mini-code">{"kind": "thought", "text": "..."}
+{"kind": "tool_call", "tool_name": "edit_file", "tool_args": {...}, "status": "ok"}</pre>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="kpi-grid" id="kpi-grid"></section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Кривая оценок и выбранные Decision Points</h2>
+          <div class="subtitle" id="chart-subtitle"></div>
+        </div>
+        <div class="step-meta" id="result-badges"></div>
+      </div>
+      <div id="chart-container"></div>
+      <div class="legend" id="chart-legend"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Живой тюнинг весов и порогов (пересчет в Python)</h3>
+          <div class="subtitle" id="tuning-status"></div>
+        </div>
+        <button class="btn" id="reset-btn" type="button">Сбросить к пресету</button>
+      </div>
+      <div class="controls-grid" id="controls-grid"></div>
+    </section>
+
+    <div class="two-col">
+      <section class="card">
+        <div class="card-header">
+          <h3 class="card-title">Исходный трейс по шагам</h3>
+          <span class="badge" id="steps-count-badge">0 шагов</span>
+        </div>
+        <div class="step-list" id="steps-list"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h3 class="card-title">Результат сжатия и экспорт</h3>
+          <div class="step-meta">
+            <button class="btn" id="copy-btn" type="button">Копировать</button>
+            <button class="btn" id="download-out-btn" type="button">Скачать</button>
+          </div>
+        </div>
+        <div class="subtabs">
+          <button class="subtab-btn active" data-view="cards" type="button">Decision Points</button>
+          <button class="subtab-btn" data-view="markdown" type="button">.to_markdown()</button>
+          <button class="subtab-btn" data-view="json" type="button">.to_json()</button>
+        </div>
+        <div id="output-panel"></div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const SCORER_COLORS = {
+      semantic_boundary: "#38bdf8",
+      graph_centrality: "#34d399",
+      structural_shift: "#a78bfa",
+      nli_decision: "#f472b6",
+      phase_transition: "#fb923c",
+      data_flow: "#2dd4bf",
+      output_novelty: "#facc15",
+      loop_and_pivot: "#c084fc",
+    };
+
+    let INFO = null;
+    let LAST_RESPONSE = null;
+    let activeView = "cards";
+    let activeSampleKey = null;
+    let traceIndex = 0;
+    let overrides = null;
+    let debounceTimer = null;
+
+    function scorerColor(name, idx) {
+      if (SCORER_COLORS[name]) return SCORER_COLORS[name];
+      const fallback = ["#38bdf8", "#34d399", "#a78bfa", "#f472b6", "#fb923c", "#2dd4bf"];
+      return fallback[idx % fallback.length];
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("error-banner");
+      if (!msg) {
+        el.style.display = "none";
+        el.textContent = "";
+      } else {
+        el.style.display = "block";
+        el.textContent = msg;
+      }
+    }
+
+    function initOverridesFromPreset(presetName) {
+      const p = INFO.presets[presetName];
+      overrides = {
+        min_score: p.pipeline.min_score,
+        peak_distance: p.pipeline.peak_distance,
+        prominence: p.pipeline.prominence,
+        weights: { ...p.weights },
+      };
+    }
+
+    function isDefaultPresetState(presetName) {
+      if (!overrides || !INFO?.presets?.[presetName]) return true;
+      const base = INFO.presets[presetName];
+      if (Math.abs(overrides.min_score - base.pipeline.min_score) > 1e-6) return false;
+      if (overrides.peak_distance !== base.pipeline.peak_distance) return false;
+      if (Math.abs(overrides.prominence - base.pipeline.prominence) > 1e-6) return false;
+      for (const [k, v] of Object.entries(base.weights)) {
+        if (Math.abs((overrides.weights[k] ?? v) - v) > 1e-6) return false;
+      }
+      return true;
+    }
+
+    function renderTuningControls(presetName) {
+      const grid = document.getElementById("controls-grid");
+      const base = INFO.presets[presetName];
+      if (!overrides) initOverridesFromPreset(presetName);
+
+      const weightSliders = base.scorers
+        .map((name) => {
+          const val = overrides.weights[name] ?? base.weights[name] ?? 0;
+          return `
+            <div class="control-item">
+              <label>weight: ${escapeHtml(name)} <span class="val" id="val-w-${escapeHtml(name)}">${val.toFixed(2)}</span></label>
+              <input type="range" class="w-slider" data-scorer="${escapeHtml(name)}" min="0" max="1" step="0.02" value="${val}" />
+            </div>
+          `;
+        })
+        .join("");
+
+      grid.innerHTML = `
+        <div class="control-item">
+          <label>min_score <span class="val" id="val-min-score">${overrides.min_score.toFixed(2)}</span></label>
+          <input type="range" id="ctrl-min-score" min="0.15" max="0.90" step="0.01" value="${overrides.min_score}" />
+        </div>
+        <div class="control-item">
+          <label>peak_distance <span class="val" id="val-peak-dist">${overrides.peak_distance}</span></label>
+          <input type="range" id="ctrl-peak-dist" min="1" max="6" step="1" value="${overrides.peak_distance}" />
+        </div>
+        <div class="control-item">
+          <label>prominence <span class="val" id="val-prominence">${overrides.prominence.toFixed(2)}</span></label>
+          <input type="range" id="ctrl-prominence" min="0.00" max="0.25" step="0.01" value="${overrides.prominence}" />
+        </div>
+        ${weightSliders}
+      `;
+
+      document.getElementById("ctrl-min-score").addEventListener("input", (e) => {
+        overrides.min_score = Number(e.target.value);
+        document.getElementById("val-min-score").textContent = overrides.min_score.toFixed(2);
+        scheduleCompress();
+      });
+      document.getElementById("ctrl-peak-dist").addEventListener("input", (e) => {
+        overrides.peak_distance = Number(e.target.value);
+        document.getElementById("val-peak-dist").textContent = String(overrides.peak_distance);
+        scheduleCompress();
+      });
+      document.getElementById("ctrl-prominence").addEventListener("input", (e) => {
+        overrides.prominence = Number(e.target.value);
+        document.getElementById("val-prominence").textContent = overrides.prominence.toFixed(2);
+        scheduleCompress();
+      });
+      document.querySelectorAll(".w-slider").forEach((slider) => {
+        slider.addEventListener("input", (e) => {
+          const name = slider.dataset.scorer;
+          overrides.weights[name] = Number(e.target.value);
+          document.getElementById(`val-w-${name}`).textContent = overrides.weights[name].toFixed(2);
+          scheduleCompress();
+        });
+      });
+
+      document.getElementById("tuning-status").textContent = isDefaultPresetState(presetName)
+        ? `Активен стандартный пресет «${presetName}»`
+        : `Применены пользовательские пороги/веса поверх «${presetName}»`;
+    }
+
+    function scheduleCompress() {
+      const preset = document.getElementById("preset-select").value;
+      document.getElementById("tuning-status").textContent = isDefaultPresetState(preset)
+        ? `Активен стандартный пресет «${preset}»`
+        : `Применены пользовательские пороги/веса поверх «${preset}»`;
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => runCompression(false), 120);
+    }
+
+    async function runCompression(resetOverrides = false) {
+      const preset = document.getElementById("preset-select").value;
+      const format = document.getElementById("format-select").value;
+      const payload = document.getElementById("trace-input").value;
+      const btn = document.getElementById("compress-btn");
+
+      if (resetOverrides) {
+        initOverridesFromPreset(preset);
+        renderTuningControls(preset);
+      }
+
+      btn.disabled = true;
+      showError(null);
+      try {
+        const res = await fetch("/api/compress", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            preset,
+            format,
+            payload,
+            trace_index: traceIndex,
+            overrides: isDefaultPresetState(preset) ? null : overrides,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showError(data.error || `Ошибка HTTP ${res.status}`);
+          return;
+        }
+        LAST_RESPONSE = data;
+        renderResponse(data);
+      } catch (err) {
+        showError(`Ошибка соединения с локальным сервером: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderResponse(data) {
+      const { meta, steps, result } = data;
+      const dps = result.decision_points;
+      const dpThoughts = dps.filter((d) => (d.kind || "thought") === "thought").length;
+      const dpTools = dps.length - dpThoughts;
+
+      document.getElementById("header-badges").innerHTML = `
+        <span class="badge accent">preset: ${escapeHtml(meta.preset)}</span>
+        <span class="badge">${escapeHtml(meta.model)}</span>
+        <span class="badge green">format: ${escapeHtml(meta.detected_format)}</span>
+        ${INFO?.offline ? '<span class="badge gold">offline</span>' : ""}
+      `;
+
+      const pickerWrap = document.getElementById("trace-picker-wrap");
+      const pickerSel = document.getElementById("trace-index-select");
+      if (meta.available_traces && meta.available_traces.length > 1) {
+        pickerWrap.style.display = "flex";
+        pickerSel.innerHTML = meta.available_traces
+          .map(
+            (t) =>
+              `<option value="${t.index}" ${t.index === meta.trace_index ? "selected" : ""}>${escapeHtml(
+                t.id
+              )} (${t.num_steps} шагов)</option>`
+          )
+          .join("");
+      } else {
+        pickerWrap.style.display = "none";
+      }
+
+      document.getElementById("kpi-grid").innerHTML = `
+        <div class="kpi">
+          <div class="kpi-label">Decision Points</div>
+          <div class="kpi-value">${dps.length} / ${result.total_steps}</div>
+          <div class="kpi-sub">compression_ratio = ${result.compression_ratio.toFixed(2)}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Сжатие текста</div>
+          <div class="kpi-value">${(result.char_compression_ratio * 100).toFixed(0)}%</div>
+          <div class="kpi-sub">${result.compressed_chars} / ${result.total_chars} символов</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Баланс модальностей</div>
+          <div class="kpi-value">${dpThoughts} / ${dpTools}</div>
+          <div class="kpi-sub">thought / tool_call</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Время на CPU</div>
+          <div class="kpi-value">${meta.latency_ms} ms</div>
+          <div class="kpi-sub">формат: ${escapeHtml(meta.detected_format)}</div>
+        </div>
+      `;
+
+      document.getElementById("result-badges").innerHTML = `
+        <span class="badge gold">${dps.length} / ${result.total_steps} шагов</span>
+        <span class="badge">${meta.latency_ms} ms</span>
+      `;
+      document.getElementById("chart-subtitle").textContent =
+        `min_score=${meta.pipeline.min_score.toFixed(2)} • peak_distance=${meta.pipeline.peak_distance} • prominence=${meta.pipeline.prominence.toFixed(2)}`;
+
+      renderChart(steps, result, meta);
+      renderSteps(steps, result);
+      renderOutputPanel(data);
+    }
+
+    function renderChart(steps, result, meta) {
+      const n = steps.length;
+      if (n === 0) {
+        document.getElementById("chart-container").innerHTML = "";
+        return;
+      }
+      const w = 960;
+      const h = 255;
+      const padL = 44;
+      const padR = 24;
+      const padT = 24;
+      const padB = 34;
+      const innerW = w - padL - padR;
+      const innerH = h - padT - padB;
+      const xOf = (i) => (n === 1 ? padL + innerW / 2 : padL + (i * innerW) / (n - 1));
+      const yOf = (v) => padT + (1 - Math.max(0, Math.min(1, v))) * innerH;
+
+      const buildLine = (arr, color, width, dash = "") => {
+        if (!arr || arr.length === 0) return "";
+        const pts = arr.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+        return `<polyline fill="none" stroke="${color}" stroke-width="${width}" ${
+          dash ? `stroke-dasharray="${dash}"` : ""
+        } points="${pts}" />`;
+      };
+
+      const gridLines = [0, 0.25, 0.5, 0.75, 1.0]
+        .map((val) => {
+          const y = yOf(val).toFixed(1);
+          return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#334155" stroke-width="1" opacity="0.55" />
+                  <text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end" fill="#94a3b8" font-size="11">${val.toFixed(2)}</text>`;
+        })
+        .join("");
+
+      const thrY = yOf(meta.pipeline.min_score).toFixed(1);
+      const thresholdLine = `<line x1="${padL}" y1="${thrY}" x2="${w - padR}" y2="${thrY}" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="6 4" opacity="0.85" />
+        <text x="${w - padR}" y="${Number(thrY) - 5}" text-anchor="end" fill="#fcd34d" font-size="10">min_score=${meta.pipeline.min_score.toFixed(2)}</text>`;
+
+      const scorerNames = Object.keys(result.breakdown || {});
+      const scorerLines = scorerNames
+        .map((name, idx) => buildLine(result.breakdown[name], scorerColor(name, idx), 1.6, "4 3"))
+        .join("");
+
+      const peakSet = new Set(result.decision_points.map((d) => d.step_index));
+      const stepStride = n > 28 ? Math.ceil(n / 20) : 1;
+      const xLabels = steps
+        .map((_, i) => {
+          if (!peakSet.has(i) && i % stepStride !== 0 && i !== n - 1) return "";
+          return `<text x="${xOf(i).toFixed(1)}" y="${h - 8}" text-anchor="middle" fill="${
+            peakSet.has(i) ? "#fcd34d" : "#94a3b8"
+          }" font-size="11" font-weight="${peakSet.has(i) ? "700" : "400"}">S${i}</text>`;
+        })
+        .join("");
+
+      const markers = result.combined_scores
+        .map((v, i) => {
+          const cx = xOf(i).toFixed(1);
+          const cy = yOf(v).toFixed(1);
+          if (peakSet.has(i)) {
+            return `<circle cx="${cx}" cy="${cy}" r="6.5" fill="#f59e0b" stroke="#0f172a" stroke-width="2" />
+                    <text x="${cx}" y="${(Number(cy) - 10).toFixed(1)}" text-anchor="middle" fill="#fcd34d" font-size="11" font-weight="700">★ ${v.toFixed(2)}</text>`;
+          }
+          return `<circle cx="${cx}" cy="${cy}" r="3.2" fill="#e2e8f0" opacity="0.65" />`;
+        })
+        .join("");
+
+      document.getElementById("chart-container").innerHTML = `
+        <svg class="chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">
+          ${gridLines}
+          ${thresholdLine}
+          ${scorerLines}
+          ${buildLine(result.combined_scores, "#f8fafc", 2.8)}
+          ${markers}
+          ${xLabels}
+        </svg>
+      `;
+
+      document.getElementById("chart-legend").innerHTML = [
+        `<span class="legend-item"><span class="dot" style="background:#f8fafc"></span> Combined Score</span>`,
+        ...scorerNames.map(
+          (name, idx) =>
+            `<span class="legend-item"><span class="dot" style="background:${scorerColor(
+              name,
+              idx
+            )}"></span> ${escapeHtml(name)}</span>`
+        ),
+        `<span class="legend-item"><span class="dot" style="background:#f59e0b"></span> Выбранный Decision Point (★)</span>`,
+      ].join("");
+    }
+
+    function renderSteps(steps, result) {
+      const peakSet = new Set(result.decision_points.map((d) => d.step_index));
+      const bd = result.breakdown || {};
+      const scorerNames = Object.keys(bd);
+      document.getElementById("steps-count-badge").textContent = `${steps.length} шагов`;
+
+      document.getElementById("steps-list").innerHTML = steps
+        .map((step, i) => {
+          const isPeak = peakSet.has(i);
+          const isErr = step.status === "error";
+          const comb = result.combined_scores[i] ?? 0;
+          const kindBadge =
+            step.kind !== "thought"
+              ? `<span class="badge accent">${escapeHtml(step.kind)}${
+                  step.tool_name ? `: ${escapeHtml(step.tool_name)}` : ""
+                }</span>`
+              : `<span class="badge">thought</span>`;
+          const statusBadge = step.status
+            ? `<span class="badge ${isErr ? "red" : "green"}">${escapeHtml(step.status)}</span>`
+            : "";
+          const idBadge = step.id ? `<span class="badge">${escapeHtml(step.id)}</span>` : "";
+          const metaBadge = step.metadata
+            ? `<span class="badge">${escapeHtml(JSON.stringify(step.metadata))}</span>`
+            : "";
+
+          const displayText = step.kind === "thought" ? step.text : step.semantic_text;
+          let toolDetailBlock = "";
+          if (step.kind !== "thought" && (step.tool_args || step.tool_output !== null)) {
+            const bits = [];
+            if (step.tool_args) bits.push(`args: ${JSON.stringify(step.tool_args)}`);
+            if (step.tool_output !== null && step.tool_output !== undefined) {
+              const outTxt =
+                typeof step.tool_output === "string"
+                  ? step.tool_output
+                  : JSON.stringify(step.tool_output);
+              bits.push(`out: ${outTxt}`);
+            }
+            toolDetailBlock = `<div class="tool-details">${escapeHtml(bits.join("\n"))}</div>`;
+          }
+
+          const bars = scorerNames
+            .map((name, idx) => {
+              const val = bd[name]?.[i] ?? 0;
+              return `
+                <div class="mini-bar-wrap">
+                  <div class="mini-bar-row"><span>${escapeHtml(name)}</span><span>${val.toFixed(2)}</span></div>
+                  <div class="bar-track"><div class="bar-fill" style="width:${(val * 100).toFixed(0)}%;background:${scorerColor(
+                    name,
+                    idx
+                  )}"></div></div>
+                </div>
+              `;
+            })
+            .join("");
+
+          return `
+            <div class="step-item ${isPeak ? "is-peak" : ""} ${isErr ? "is-error" : ""}">
+              <div class="step-top">
+                <div class="step-meta">
+                  <span class="badge ${isPeak ? "gold" : ""}">${isPeak ? "★ " : ""}Step ${i}</span>
+                  ${kindBadge}
+                  ${statusBadge}
+                  ${idBadge}
+                  ${metaBadge}
+                </div>
+                <span class="badge ${isPeak ? "gold" : ""}">score=${comb.toFixed(3)}</span>
+              </div>
+              <div class="step-text">${escapeHtml(displayText)}</div>
+              ${toolDetailBlock}
+              <div class="mini-bars">${bars}</div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function renderOutputPanel(data) {
+      const panel = document.getElementById("output-panel");
+      const dps = data.result.decision_points;
+      if (activeView === "cards") {
+        if (dps.length === 0) {
+          panel.innerHTML = `<p class="subtitle">Ни один шаг не превысил порог <code>min_score=${data.meta.pipeline.min_score.toFixed(
+            2
+          )}</code>.</p>`;
+        } else {
+          panel.innerHTML = dps
+            .map((dp, pos) => {
+              const idBadge = dp.id ? `<span class="badge">${escapeHtml(dp.id)}</span>` : "";
+              const kindBadge =
+                dp.kind && dp.kind !== "thought"
+                  ? `<span class="badge accent">${escapeHtml(dp.kind)}</span>`
+                  : "";
+              const metaBadge = dp.metadata
+                ? `<span class="badge">${escapeHtml(JSON.stringify(dp.metadata))}</span>`
+                : "";
+              const contrib = Object.entries(dp.module_scores || {})
+                .map(([k, v]) => `${k}=${Number(v).toFixed(2)}`)
+                .join(" | ");
+              return `
+                <div class="dp-card">
+                  <div class="step-top">
+                    <div class="step-meta">
+                      <span class="badge accent">#${pos + 1} • Step ${dp.step_index}</span>
+                      ${kindBadge}
+                      ${idBadge}
+                      ${metaBadge}
+                    </div>
+                    <span class="badge gold">score=${Number(dp.score).toFixed(3)}</span>
+                  </div>
+                  <div class="step-text">${escapeHtml(dp.text)}</div>
+                  <div class="subtitle" style="font-family:var(--mono);font-size:11px">${escapeHtml(
+                    contrib
+                  )}</div>
+                </div>
+              `;
+            })
+            .join("");
+        }
+      } else if (activeView === "markdown") {
+        panel.innerHTML = `<pre class="code-box">${escapeHtml(data.markdown)}</pre>`;
+      } else {
+        panel.innerHTML = `<pre class="code-box">${escapeHtml(data.json)}</pre>`;
+      }
+    }
+
+    function loadSample(sample) {
+      activeSampleKey = sample.key;
+      traceIndex = 0;
+      document.getElementById("trace-input").value = sample.payload;
+      document.getElementById("preset-select").value = sample.preset;
+      document.getElementById("format-select").value = sample.format;
+      document.getElementById("uploaded-file-label").textContent = `Пример: ${sample.title}`;
+      document.querySelectorAll(".pill-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.key === sample.key);
+      });
+      runCompression(true);
+    }
+
+    function handleFileUpload(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        traceIndex = 0;
+        activeSampleKey = null;
+        document.querySelectorAll(".pill-btn").forEach((b) => b.classList.remove("active"));
+        document.getElementById("trace-input").value = String(reader.result || "");
+        document.getElementById("uploaded-file-label").textContent = `${file.name} (${file.size} B)`;
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith(".jsonl")) {
+          document.getElementById("format-select").value = "jsonl";
+        } else if (lower.endsWith(".json")) {
+          document.getElementById("format-select").value = "json";
+        } else if (lower.endsWith(".txt") || lower.endsWith(".md")) {
+          document.getElementById("format-select").value = "text";
+        } else {
+          document.getElementById("format-select").value = "auto";
+        }
+        runCompression(false);
+      };
+      reader.readAsText(file, "utf-8");
+    }
+
+    async function bootstrap() {
+      try {
+        const res = await fetch("/api/info");
+        INFO = await res.json();
+
+        const presetSel = document.getElementById("preset-select");
+        presetSel.innerHTML = Object.keys(INFO.presets)
+          .map(
+            (name) =>
+              `<option value="${escapeHtml(name)}" ${
+                name === INFO.default_preset ? "selected" : ""
+              }>${escapeHtml(name)}</option>`
+          )
+          .join("");
+
+        const pillsWrap = document.getElementById("sample-pills");
+        INFO.samples.forEach((sample) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "pill-btn";
+          btn.dataset.key = sample.key;
+          btn.textContent = sample.title;
+          btn.addEventListener("click", () => loadSample(sample));
+          pillsWrap.appendChild(btn);
+        });
+
+        presetSel.addEventListener("change", () => runCompression(true));
+        document.getElementById("trace-index-select").addEventListener("change", (e) => {
+          traceIndex = Number(e.target.value);
+          runCompression(false);
+        });
+        document.getElementById("compress-btn").addEventListener("click", () => runCompression(false));
+        document.getElementById("reset-btn").addEventListener("click", () => runCompression(true));
+        document.getElementById("trace-input").addEventListener("keydown", (e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+            e.preventDefault();
+            runCompression(false);
+          }
+        });
+
+        const fileInput = document.getElementById("file-input");
+        const dropZone = document.getElementById("drop-zone");
+        fileInput.addEventListener("change", (e) => handleFileUpload(e.target.files?.[0]));
+        dropZone.addEventListener("dragover", (e) => {
+          e.preventDefault();
+          dropZone.classList.add("dragover");
+        });
+        dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+        dropZone.addEventListener("drop", (e) => {
+          e.preventDefault();
+          dropZone.classList.remove("dragover");
+          handleFileUpload(e.dataTransfer?.files?.[0]);
+        });
+
+        document.querySelectorAll(".subtab-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            activeView = btn.dataset.view;
+            document
+              .querySelectorAll(".subtab-btn")
+              .forEach((b) => b.classList.toggle("active", b === btn));
+            if (LAST_RESPONSE) renderOutputPanel(LAST_RESPONSE);
+          });
+        });
+
+        document.getElementById("copy-btn").addEventListener("click", async () => {
+          if (!LAST_RESPONSE) return;
+          const text = activeView === "json" ? LAST_RESPONSE.json : LAST_RESPONSE.markdown;
+          try {
+            await navigator.clipboard.writeText(text);
+            const btn = document.getElementById("copy-btn");
+            btn.textContent = "Скопировано!";
+            setTimeout(() => { btn.textContent = "Копировать"; }, 1200);
+          } catch (_) {}
+        });
+
+        document.getElementById("download-out-btn").addEventListener("click", () => {
+          if (!LAST_RESPONSE) return;
+          const isJson = activeView === "json";
+          const content = isJson ? LAST_RESPONSE.json : LAST_RESPONSE.markdown;
+          const blob = new Blob([content], {
+            type: isJson ? "application/json;charset=utf-8" : "text/markdown;charset=utf-8",
+          });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = isJson ? "decision_points.json" : "decision_points.md";
+          a.click();
+          URL.revokeObjectURL(a.href);
+        });
+
+        document.getElementById("download-template-btn").addEventListener("click", () => {
+          const tpl = INFO.samples.find((s) => s.key === "hybrid_ru") || INFO.samples[0];
+          const blob = new Blob([tpl.payload], { type: "application/json;charset=utf-8" });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = "trace_template.json";
+          a.click();
+          URL.revokeObjectURL(a.href);
+        });
+
+        if (INFO.samples.length > 0) {
+          loadSample(INFO.samples[0]);
+        }
+      } catch (err) {
+        showError(`Не удалось инициализировать демо: ${err.message}`);
+      }
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>

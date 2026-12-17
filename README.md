@@ -172,3 +172,20 @@ python -m benchmarks.evaluate --config config.yaml --language zh --offline
 # Быстрый локальный подбор весов и порогов на dev с проверкой на отложенном test
 python -m benchmarks.tune --config config.yaml --preset tools_only --trials 40 --seed 42 --offline
 ```
+
+## Интерактивное веб-демо
+
+Демо вынесено в корневой каталог [`demo/`](demo/) и **не включается** в устанавливаемый wheel-пакет библиотеки `trace-compressor`. Запуск локального веб-интерфейса (на базе `http.server` из стандартной библиотеки, без сторонних фреймворков):
+
+```bash
+# Запуск из корня репозитория:
+python -m demo
+
+# В закрытом контуре с локальными весами:
+python -m demo --offline --models-dir ./local_models
+```
+
+В браузере (`http://127.0.0.1:8765`) можно:
+- загружать файлы `.txt` / `.md` / `.json` / `.jsonl` или вставлять трейсы вручную (EN / RU / ZH, tool-use и гибридные);
+- переключать пресеты (`fast`, `tools_only`, `hybrid`, `code`, `accurate`, `hybrid_accurate`);
+- в реальном времени крутить веса скореров, `min_score`, `peak_distance` и `prominence` с пересчётом графика, разбора шагов и экспорта (`.to_markdown()`, `.to_json()`).
