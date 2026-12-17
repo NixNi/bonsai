@@ -10,6 +10,7 @@ from trace_compressor import (
     GraphCentralityScorer,
     LoopAndPivotScorer,
     NLIDecisionScorer,
+    OutputNoveltyScorer,
     PhaseTransitionScorer,
     SemanticBoundaryScorer,
     StructuralShiftScorer,
@@ -371,4 +372,59 @@ def test_loop_and_pivot_ignores_passive_after_error_and_damps_passive_loops() ->
     assert scores[4] == 0.0
     # Step 5 (browser_navigate) gets full pivot credit
     assert scores[5] == pytest.approx(1.0)
+
+
+def test_output_novelty_scorer_rewards_new_information_and_damps_passive_and_errors() -> None:
+    steps = [
+        TraceStep(kind="thought", text="Initial thought should score zero."),
+        TraceStep(
+            kind="tool_call",
+            tool_name="read_file",
+            tool_args={"path": "src/a.py"},
+            tool_output="def verify_token(leeway_seconds): return jwt.decode_claims()",
+            status="ok",
+        ),
+        TraceStep(
+            kind="tool_call",
+            tool_name="read_file",
+            tool_args={"path": "src/a_copy.py"},
+            tool_output="def verify_token(leeway_seconds): return jwt.decode_claims()",
+            status="ok",
+        ),
+        TraceStep(
+            kind="tool_call",
+            tool_name="browser_snapshot",
+            tool_args={},
+            tool_output="button navigation header footer container element_xyz",
+            status="ok",
+        ),
+        TraceStep(
+            kind="tool_call",
+            tool_name="run_pytest",
+            tool_args={"target": "tests/"},
+            tool_output="AssertionError traceback failed_module_abc line_99",
+            status="error",
+        ),
+        TraceStep(
+            kind="tool_call",
+            tool_name="git_show",
+            tool_args={"rev": "ec3a18d"},
+            tool_output="NotificationPresenterWin hex_encode_temp_filename win_notifier.cc",
+            status="ok",
+        ),
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    df_scorer = DataFlowScorer()
+    nov_scorer = OutputNoveltyScorer(passive_step_weight=0.20, error_output_weight=0.25)
+
+    _ = df_scorer.score(ctx)
+    nov_scores = nov_scorer.score(ctx)
+
+    # Reused DataFlow token cache key (no extra cache entry created)
+    assert len([k for k in ctx.cached_keys() if k.startswith("dataflow_tokens::")]) == 1
+    assert nov_scores[0] == 0.0  # thought step -> 0
+    assert nov_scores[1] > 1.0  # novel identifiers
+    assert nov_scores[2] == 0.0  # repeated output -> 0 novel tokens
+    assert nov_scores[5] > nov_scores[3]  # terminal informative output beats damped passive snapshot
+    assert nov_scores[5] > nov_scores[4]  # non-error novel output beats damped error output
 

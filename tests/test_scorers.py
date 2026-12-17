@@ -172,3 +172,20 @@ def test_graph_centrality_backward_bias_favors_late_synthesis(
     scores = scorer.score(ctx)
     assert pytest.approx(float(np.sum(scores)), rel=1e-5) == 1.0
     assert scores[-1] > scores[0]
+
+
+def test_structural_shift_specificity_suppresses_meta_planning() -> None:
+    lead = "Maybe we need to think about why CUDA runs out of memory?"
+    meta_steps = [lead, "Let me make sure I explain this in a clear way."]
+    tech_steps = [lead, "Use cuMemGetInfo for total free memory vs block fragmentation."]
+
+    base_scorer = StructuralShiftScorer(window_size=2, shift_weight=0.6, specificity_weight=0.0)
+    spec_scorer = StructuralShiftScorer(window_size=2, shift_weight=0.6, specificity_weight=0.5)
+
+    meta_base = base_scorer.score(TraceContext(TraceDocument.from_steps(meta_steps)))
+    tech_base = base_scorer.score(TraceContext(TraceDocument.from_steps(tech_steps)))
+    meta_spec = spec_scorer.score(TraceContext(TraceDocument.from_steps(meta_steps)))
+    tech_spec = spec_scorer.score(TraceContext(TraceDocument.from_steps(tech_steps)))
+
+    assert tech_spec[1] > meta_spec[1]
+    assert (tech_spec[1] - meta_spec[1]) > (tech_base[1] - meta_base[1])

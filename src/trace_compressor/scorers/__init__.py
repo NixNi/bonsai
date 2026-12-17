@@ -5,6 +5,7 @@ from .dataflow import DataFlowScorer
 from .graph import GraphCentralityScorer
 from .loop_pivot import LoopAndPivotScorer
 from .nli import NLIDecisionScorer
+from .output_novelty import OutputNoveltyScorer
 from .phase import PhaseTransitionScorer
 from .semantic import SemanticBoundaryScorer
 from .structural import StructuralShiftScorer
@@ -20,5 +21,6 @@ __all__ = [
     "StructuralShiftScorer",
     "PhaseTransitionScorer",
     "DataFlowScorer",
+    "OutputNoveltyScorer",
     "LoopAndPivotScorer",
 ]

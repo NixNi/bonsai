@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+import math
 from pathlib import Path
 import re
 from typing import Any, Literal
@@ -124,6 +125,9 @@ class DecisionPipeline:
         error_step_penalty: float = 1.0,
         min_peaks: int = 0,
         min_peak_score_floor: float = 0.15,
+        max_peaks: int | None = None,
+        min_ratio: float | None = None,
+        max_ratio: float | None = None,
     ) -> None:
         if peak_distance < 1:
             raise ValueError(f"peak_distance must be >= 1, got {peak_distance}")
@@ -164,6 +168,16 @@ class DecisionPipeline:
             raise ValueError(
                 f"min_peak_score_floor must be in [0, 1], got {min_peak_score_floor}"
             )
+        if max_peaks is not None and max_peaks < 1:
+            raise ValueError(f"max_peaks must be >= 1, got {max_peaks}")
+        if min_ratio is not None and not (0.0 < min_ratio <= 1.0):
+            raise ValueError(f"min_ratio must be in (0, 1], got {min_ratio}")
+        if max_ratio is not None and not (0.0 < max_ratio <= 1.0):
+            raise ValueError(f"max_ratio must be in (0, 1], got {max_ratio}")
+        if min_ratio is not None and max_ratio is not None and min_ratio > max_ratio:
+            raise ValueError(
+                f"min_ratio ({min_ratio}) must be <= max_ratio ({max_ratio})"
+            )
 
         self.peak_distance = int(peak_distance)
         self.min_score = float(min_score)
@@ -187,6 +201,9 @@ class DecisionPipeline:
         self.error_step_penalty = float(error_step_penalty)
         self.min_peaks = int(min_peaks)
         self.min_peak_score_floor = float(min_peak_score_floor)
+        self.max_peaks = int(max_peaks) if max_peaks is not None else None
+        self.min_ratio = float(min_ratio) if min_ratio is not None else None
+        self.max_ratio = float(max_ratio) if max_ratio is not None else None
 
     def aggregate(
         self,
@@ -458,8 +475,28 @@ class DecisionPipeline:
                 tool_signatures,
             )
 
-        target = min(self.min_peaks, n)
-        if self.min_peaks > 0 and len(selected) < target:
+        min_target = min(
+            n,
+            max(
+                self.min_peaks,
+                math.ceil(n * self.min_ratio) if self.min_ratio is not None else 0,
+            ),
+        )
+        cap_candidates = [
+            c
+            for c in (
+                self.max_peaks,
+                max(1, math.ceil(n * self.max_ratio))
+                if self.max_ratio is not None
+                else None,
+            )
+            if c is not None
+        ]
+        max_cap: int | None = min(n, min(cap_candidates)) if cap_candidates else None
+        if max_cap is not None:
+            min_target = min(min_target, max_cap)
+
+        if min_target > 0 and len(selected) < min_target:
             floor = min(self.min_score, self.min_peak_score_floor)
             relaxed_prom = (
                 self.prominence * 0.5 if self.prominence is not None else None
@@ -508,9 +545,13 @@ class DecisionPipeline:
                     continue
                 kept.append(cand)
                 kept_set.add(cand)
-                if len(kept) >= target:
+                if len(kept) >= min_target:
                     break
-            return np.sort(np.asarray(kept, dtype=np.intp))
+            selected = np.sort(np.asarray(kept, dtype=np.intp))
+
+        if max_cap is not None and len(selected) > max_cap:
+            top_positions = np.argsort(-arr[selected], kind="stable")[:max_cap]
+            selected = np.sort(selected[top_positions])
 
         return selected
 
@@ -536,6 +577,9 @@ class TraceCompressor:
         error_step_penalty: float = 1.0,
         min_peaks: int = 0,
         min_peak_score_floor: float = 0.15,
+        max_peaks: int | None = None,
+        min_ratio: float | None = None,
+        max_ratio: float | None = None,
         splitter: Callable[[str], list[str]] | None = None,
     ) -> None:
         self._scorers: dict[str, tuple[BaseScorer, float]] = {}
@@ -555,6 +599,9 @@ class TraceCompressor:
             error_step_penalty=error_step_penalty,
             min_peaks=min_peaks,
             min_peak_score_floor=min_peak_score_floor,
+            max_peaks=max_peaks,
+            min_ratio=min_ratio,
+            max_ratio=max_ratio,
         )
 
         initial = (
@@ -707,6 +754,9 @@ class TraceCompressor:
             error_step_penalty=pipeline_cfg.get("error_step_penalty", 1.0),
             min_peaks=pipeline_cfg.get("min_peaks", 0),
             min_peak_score_floor=pipeline_cfg.get("min_peak_score_floor", 0.15),
+            max_peaks=pipeline_cfg.get("max_peaks", None),
+            min_ratio=pipeline_cfg.get("min_ratio", None),
+            max_ratio=pipeline_cfg.get("max_ratio", None),
         )
 
     def _get_cached_embeddings(self, ctx: TraceContext) -> np.ndarray | None:

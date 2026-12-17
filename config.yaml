@@ -9,6 +9,9 @@ presets:
       normalization: minmax
       include_edges: true
       dedup_similarity_threshold: 0.88
+      min_peaks: 3
+      min_peak_score_floor: 0.30
+      max_ratio: 0.30
     scorers:
       - name: semantic_boundary
         weight: 0.50
@@ -33,6 +36,7 @@ presets:
         params:
           window_size: 3
           shift_weight: 0.60
+          specificity_weight: 0.35
 
   accurate:
     pipeline:
@@ -42,6 +46,9 @@ presets:
       normalization: minmax
       include_edges: true
       dedup_similarity_threshold: 0.88
+      min_peaks: 3
+      min_peak_score_floor: 0.30
+      max_ratio: 0.30
     scorers:
       - name: semantic_boundary
         weight: 0.35
@@ -73,6 +80,7 @@ presets:
         params:
           window_size: 3
           shift_weight: 0.60
+          specificity_weight: 0.35
 
   tools_only:
     pipeline:
@@ -89,21 +97,28 @@ presets:
       protect_distinct_tool_targets: true
       min_peaks: 3
       min_peak_score_floor: 0.18
+      max_ratio: 0.35
     scorers:
       - name: phase_transition
-        weight: 0.35
+        weight: 0.30
         params:
           entry_score: 0.25
           passive_step_weight: 0.20
           url_shift_score: 0.55
           terminal_action_boost: 0.65
       - name: data_flow
-        weight: 0.25
+        weight: 0.20
         params:
           min_token_len: 4
           distance_decay: 0.95
+      - name: output_novelty
+        weight: 0.15
+        params:
+          min_token_len: 4
+          passive_step_weight: 0.20
+          error_output_weight: 0.25
       - name: loop_and_pivot
-        weight: 0.20
+        weight: 0.17
         params:
           min_loop_len: 2
           arg_change_threshold: 0.40
@@ -111,7 +126,7 @@ presets:
           loop_exit_weight: 0.50
           passive_step_weight: 0.20
       - name: semantic_boundary
-        weight: 0.20
+        weight: 0.18
         params:
           model_name: cointegrated/rubert-tiny2
           window_size: 2
@@ -136,9 +151,10 @@ presets:
       protect_distinct_tool_targets: true
       min_peaks: 3
       min_peak_score_floor: 0.30
+      max_ratio: 0.28
     scorers:
       - name: semantic_boundary
-        weight: 0.25
+        weight: 0.22
         params:
           model_name: cointegrated/rubert-tiny2
           window_size: 2
@@ -160,20 +176,27 @@ presets:
         params:
           window_size: 3
           shift_weight: 0.60
+          specificity_weight: 0.35
       - name: phase_transition
-        weight: 0.15
+        weight: 0.14
         params:
           entry_score: 0.25
           passive_step_weight: 0.20
           url_shift_score: 0.55
           terminal_action_boost: 0.65
       - name: data_flow
-        weight: 0.15
+        weight: 0.12
         params:
           min_token_len: 4
           distance_decay: 0.95
+      - name: output_novelty
+        weight: 0.10
+        params:
+          min_token_len: 4
+          passive_step_weight: 0.20
+          error_output_weight: 0.25
       - name: loop_and_pivot
-        weight: 0.15
+        weight: 0.12
         params:
           min_loop_len: 2
           arg_change_threshold: 0.40

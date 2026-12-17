@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-import re
+from collections import Counter
 from dataclasses import dataclass
+import math
+import re
 from typing import Any
 
 import numpy as np
@@ -81,6 +83,43 @@ def _extract_structural_features(texts: list[str]) -> list[_StepStructuralFeatur
     return features
 
 
+def _compute_thought_specificity(thought_texts: list[str]) -> np.ndarray:
+    """Compute dictionary-free lexical specificity (IDF + entity/identifier density) in [0, 1]."""
+    m = len(thought_texts)
+    if m == 0:
+        return np.empty(0, dtype=np.float64)
+
+    tokenized = [_WORD_TOKEN_RE.findall(raw.strip()) for raw in thought_texts]
+    df: Counter[str] = Counter()
+    for tokens in tokenized:
+        for tok in {t.lower() for t in tokens}:
+            df[tok] += 1
+
+    max_idf = math.log((m + 1.0) / 2.0) if m >= 2 else 1.0
+    if max_idf <= 1e-12:
+        max_idf = 1.0
+
+    spec = np.zeros(m, dtype=np.float64)
+    for k, tokens in enumerate(tokenized):
+        if not tokens:
+            spec[k] = 0.0
+            continue
+        idf_sum = sum(math.log((m + 1.0) / (df[t.lower()] + 1.0)) for t in tokens)
+        mean_idf = min(1.0, max(0.0, (idf_sum / float(len(tokens))) / max_idf))
+        specific_count = sum(
+            1
+            for t in tokens
+            if len(t) >= 8
+            or any(c.isdigit() for c in t)
+            or "_" in t
+            or any(c.isupper() for c in t[1:])
+        )
+        entity_density = min(1.0, (float(specific_count) / float(len(tokens))) / 0.35)
+        spec[k] = 0.55 * mean_idf + 0.45 * entity_density
+
+    return spec
+
+
 @register_scorer
 class StructuralShiftScorer(BaseScorer):
     """Detects structural transitions from exploratory prose to concise assertions.
@@ -97,6 +136,7 @@ class StructuralShiftScorer(BaseScorer):
         window_size: int = 3,
         shift_weight: float = 0.6,
         min_substantive_words: int = 4,
+        specificity_weight: float = 0.0,
     ) -> None:
         if window_size < 1:
             raise ValueError(f"window_size must be >= 1, got {window_size}")
@@ -106,10 +146,15 @@ class StructuralShiftScorer(BaseScorer):
             raise ValueError(
                 f"min_substantive_words must be >= 1, got {min_substantive_words}"
             )
+        if not 0.0 <= specificity_weight <= 1.0:
+            raise ValueError(
+                f"specificity_weight must be in [0, 1], got {specificity_weight}"
+            )
 
         self.window_size = int(window_size)
         self.shift_weight = float(shift_weight)
         self.min_substantive_words = int(min_substantive_words)
+        self.specificity_weight = float(specificity_weight)
 
     def _apply_filler_damping(self, raw: float, feat: _StepStructuralFeatures) -> float:
         score = raw
@@ -145,36 +190,46 @@ class StructuralShiftScorer(BaseScorer):
             scores[thought_indices[0]] = self._apply_filler_damping(
                 features[0].assertion, features[0]
             )
-            return scores
+        else:
+            assertions = np.array([f.assertion for f in features], dtype=np.float64)
+            lengths = np.array([float(f.token_count) for f in features], dtype=np.float64)
 
-        assertions = np.array([f.assertion for f in features], dtype=np.float64)
-        lengths = np.array([float(f.token_count) for f in features], dtype=np.float64)
+            raw0 = (1.0 - self.shift_weight) * assertions[0]
+            scores[thought_indices[0]] = self._apply_filler_damping(raw0, features[0])
+            for k in range(1, len(thought_indices)):
+                feat = features[k]
+                start = max(0, k - self.window_size)
+                mean_assertion_prev = float(np.mean(assertions[start:k]))
+                mean_len_prev = float(np.mean(lengths[start:k]))
 
-        raw0 = (1.0 - self.shift_weight) * assertions[0]
-        scores[thought_indices[0]] = self._apply_filler_damping(raw0, features[0])
-        for k in range(1, len(thought_indices)):
-            feat = features[k]
-            start = max(0, k - self.window_size)
-            mean_assertion_prev = float(np.mean(assertions[start:k]))
-            mean_len_prev = float(np.mean(lengths[start:k]))
-
-            assertion_jump = max(0.0, float(assertions[k]) - mean_assertion_prev)
-            if feat.word_count < self.min_substantive_words:
-                conciseness = 0.0
-            else:
-                conciseness = float(
-                    np.clip(
-                        (mean_len_prev - lengths[k]) / (mean_len_prev + 1.0),
-                        0.0,
-                        1.0,
+                assertion_jump = max(0.0, float(assertions[k]) - mean_assertion_prev)
+                if feat.word_count < self.min_substantive_words:
+                    conciseness = 0.0
+                else:
+                    conciseness = float(
+                        np.clip(
+                            (mean_len_prev - lengths[k]) / (mean_len_prev + 1.0),
+                            0.0,
+                            1.0,
+                        )
                     )
+                shift = 0.6 * assertion_jump + 0.4 * conciseness
+                raw_score = (
+                    self.shift_weight * shift
+                    + (1.0 - self.shift_weight) * float(assertions[k])
                 )
-            shift = 0.6 * assertion_jump + 0.4 * conciseness
-            raw_score = (
-                self.shift_weight * shift
-                + (1.0 - self.shift_weight) * float(assertions[k])
+                scores[thought_indices[k]] = self._apply_filler_damping(raw_score, feat)
+
+        if self.specificity_weight > 0.0:
+            spec: np.ndarray = ctx.get_or_compute(
+                "structural_specificity::thoughts_v1",
+                lambda: _compute_thought_specificity(thought_texts),
             )
-            scores[thought_indices[k]] = self._apply_filler_damping(raw_score, feat)
+            for k, orig_idx in enumerate(thought_indices):
+                scale_k = (1.0 - self.specificity_weight) + self.specificity_weight * float(
+                    spec[k]
+                )
+                scores[orig_idx] *= scale_k
 
         return scores
 

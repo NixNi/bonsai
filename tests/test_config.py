@@ -13,6 +13,7 @@ from trace_compressor import (
     GraphCentralityScorer,
     LoopAndPivotScorer,
     NLIDecisionScorer,
+    OutputNoveltyScorer,
     PhaseTransitionScorer,
     SemanticBoundaryScorer,
     StructuralShiftScorer,
@@ -54,11 +55,13 @@ def test_from_config_tools_only_and_hybrid_presets() -> None:
     assert tools_only.scorer_names == [
         "phase_transition",
         "data_flow",
+        "output_novelty",
         "loop_and_pivot",
         "semantic_boundary",
     ]
     assert isinstance(tools_only.get_scorer("phase_transition"), PhaseTransitionScorer)
     assert isinstance(tools_only.get_scorer("data_flow"), DataFlowScorer)
+    assert isinstance(tools_only.get_scorer("output_novelty"), OutputNoveltyScorer)
     assert isinstance(tools_only.get_scorer("loop_and_pivot"), LoopAndPivotScorer)
     assert isinstance(tools_only.get_scorer("semantic_boundary"), SemanticBoundaryScorer)
 
@@ -69,6 +72,7 @@ def test_from_config_tools_only_and_hybrid_presets() -> None:
         "structural_shift",
         "phase_transition",
         "data_flow",
+        "output_novelty",
         "loop_and_pivot",
     ]
 

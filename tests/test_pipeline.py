@@ -298,3 +298,28 @@ def test_pipeline_modality_aware_peaks_preserves_adjacent_thought_and_tool() -> 
     scores = np.array([0.85, 0.75, 0.10, 0.15, 1.00, 0.80])
     peaks = pipeline.select_peaks(scores, step_kinds=step_kinds)
     assert peaks.tolist() == [0, 1, 4, 5]
+
+
+def test_pipeline_adaptive_budget_min_and_max_ratio() -> None:
+    # Enforce max_ratio cap: 10 steps * 0.30 -> max 3 peaks (keeps highest-scoring 3)
+    capped = DecisionPipeline(
+        peak_distance=2,
+        min_score=0.50,
+        prominence=0.05,
+        max_ratio=0.30,
+    )
+    scores_many = np.array([0.70, 0.1, 0.95, 0.1, 0.65, 0.1, 0.85, 0.1, 0.90, 0.1])
+    capped_peaks = capped.select_peaks(scores_many)
+    assert capped_peaks.tolist() == [2, 6, 8]
+
+    # Enforce min_ratio floor: 10 steps * 0.30 -> min 3 peaks even if only 1 exceeds min_score
+    floored = DecisionPipeline(
+        peak_distance=2,
+        min_score=0.80,
+        prominence=0.05,
+        min_ratio=0.30,
+        min_peak_score_floor=0.25,
+    )
+    scores_sparse = np.array([0.35, 0.05, 0.90, 0.05, 0.30, 0.05, 0.50, 0.05, 0.20, 0.05])
+    floored_peaks = floored.select_peaks(scores_sparse)
+    assert floored_peaks.tolist() == [0, 2, 6]

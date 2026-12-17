@@ -20,19 +20,18 @@
 
 ---
 
-## Блок B — Усиление качества на `fast` CoT и tool-use без словарей
+## Блок B — Усиление качества на `fast` CoT и tool-use без словарей — **Выполнен**
 
-- [ ] **B1. Безсловарный фильтр мета-планирования через информационную плотность** (`src/trace_compressor/scorers/structural.py`)
-  - *Проблема:* в `fast` организационные фразы (*«Let me start by...»*, *«I need to make sure...»*, *«Maybe list in bullet points...»*) перебивают содержательные факты (`fast_day_05`, `fast_day_01`, `fast_code_09`).
-  - *Решение:* множитель лексической специфичности без стоп-списков (средний внутритрейсовый IDF токенов + доля длинных/специфичных токенов, чисел, идентификаторов кода и имён собственных), одинаково работающий для RU и EN.
+> Результат Блока B на 50 трейсах (Baseline → Phase 4 → Блок A → Блок B): **Хорошо** `18 → 21 → 27 → 31 (62%)`, **Плохо** `9 → 7 → 4 → 2 (4%)`; на Everyday-трейсах `0` Плохо (`16/8/0`), в `fast` и `hybrid` — `0` Плохо (`9/8/0` и `9/7/0`), филлеры `5 → 3`, реальных дублей `0`, `[ERR]` `0`.
 
-- [ ] **B2. Новый скорер `OutputNoveltyScorer` (информационный прирост от `tool_output`)** (`src/trace_compressor/scorers/`)
-  - *Проблема:* `DataFlowScorer` видит только *исходящие* ссылки (`tool_output[i] -> tool_args[j]`), поэтому финальные `read_file` (`tools_code_02` `S23/S24`) и `git show ... diff` (`tools_code_03` `S22`), нужные для финального ответа без нового tool-вызова, получают `0.0`.
-  - *Решение:* `OutputNoveltyScorer(BaseScorer)` оценивает прирост новых высоко-IDF токенов/сущностей в `tool_output[i]` относительно уже виденного контекста.
+- [x] **B1. Безсловарный фильтр мета-планирования через информационную плотность** (`src/trace_compressor/scorers/structural.py`, `config.yaml`)
+  - Реализовано: `_compute_thought_specificity` (внутритрейсовый IDF + плотность длинных токенов `len >= 8`, чисел, `_`, CamelCase) с параметром `specificity_weight: 0.35`. Перевело `fast_code_07` и `fast_day_05` из «Плохо» в «Хорошо».
 
-- [ ] **B3. Адаптивный бюджет сжатия (`min_ratio` / `max_ratio` / `max_peaks`)** (`src/trace_compressor/pipeline.py`)
-  - *Проблема:* фиксированный `min_score` даёт разную плотность пиков на трейсах длиной 12 и 85 шагов.
-  - *Решение:* опциональный `target_ratio` / `max_peaks` с квантильной калибровкой порога для предсказуемого объёма резюме (~15–25% шагов).
+- [x] **B2. Новый скорер `OutputNoveltyScorer` (информационный прирост от `tool_output`)** (`src/trace_compressor/scorers/output_novelty.py`, `config.yaml`)
+  - Реализовано: `OutputNoveltyScorer(BaseScorer)` с переиспользованием кэша `DataFlowScorer`, демпфированием пассивных шагов и ошибок. Усилило `tools_code_01`, `tools_code_06`, `tools_day_02`, `hyb_code_04/08`.
+
+- [x] **B3. Адаптивный бюджет сжатия (`min_ratio` / `max_ratio` / `max_peaks`)** (`src/trace_compressor/pipeline.py`, `config.yaml`)
+  - Реализовано: `max_peaks`, `min_ratio`, `max_ratio` в `DecisionPipeline`, `TraceCompressor` и пресетах (`0.30` / `0.35` / `0.28`), удержавшие `Avg Ratio = 0.196` на 50 трейсах.
 
 ---
 
