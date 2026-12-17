@@ -1,4 +1,4 @@
-"""Integration tests running real local encoder (rubert-tiny2) on RU & EN traces."""
+"""Integration tests running real local encoder (multilingual-e5-small) on RU, EN & ZH traces."""
 
 from __future__ import annotations
 
@@ -141,6 +141,19 @@ RU_CACHE_TRACE_STEPS = [
     ),
 ]
 
+ZH_DEBUG_TRACE = "\n".join(
+    [
+        "线上秒杀活动开始后，商品详情接口出现大面积超时。",
+        "让我想想。",
+        "是不是Redis带宽打满了，还是发生了缓存雪崩？",
+        "监控显示同一秒有大量热点Key同时过期，穿透请求直接打垮了MySQL连接池！",
+        "如果只是单纯把过期时间统一调长，热点数据更新后会长期出现脏读。",
+        "我需要把答案写清楚。",
+        "更稳妥的方案是：为TTL增加随机抖动，并使用互斥锁或逻辑过期在后台异步重建缓存。",
+        "结论：采用随机TTL抖动加逻辑过期方案，保护MySQL并避免脏数据长期存在。",
+    ]
+)
+
 
 def test_integration_ru_and_en_traces_with_fast_preset() -> None:
     compressor = TraceCompressor.from_config(REPO_CONFIG, preset="fast")
@@ -187,3 +200,14 @@ def test_integration_ru_and_en_traces_with_fast_preset() -> None:
     payload = json.loads(res_doc.to_json())
     assert payload["total_steps"] == 7
     assert len(payload["combined_scores"]) == 7
+
+    # 4. Chinese reasoning trace (raw string)
+    res_zh = compressor.compress(ZH_DEBUG_TRACE)
+    assert res_zh.total_steps >= 6
+    assert 0 < len(res_zh.decision_points) < res_zh.total_steps
+    assert 0.0 < res_zh.compression_ratio < 0.7
+    selected_zh_text = " ".join(dp.text for dp in res_zh.decision_points)
+    assert any(
+        marker in selected_zh_text
+        for marker in ("MySQL", "脏读", "逻辑过期", "结论")
+    )

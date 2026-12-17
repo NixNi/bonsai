@@ -10,7 +10,7 @@ import numpy as np
 
 from .models import resolve_model_source
 
-DEFAULT_EMBEDDING_MODEL = "cointegrated/rubert-tiny2"
+DEFAULT_EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
 
 _MODEL_CACHE: dict[tuple[str, str | None, str | None, bool], Any] = {}
 

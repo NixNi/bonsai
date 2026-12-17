@@ -5,9 +5,10 @@ from __future__ import annotations
 import re
 
 _PARAGRAPH_SPLIT_RE = re.compile(r"\n\s*\n+")
-_LIST_ITEM_LINE_RE = re.compile(r"^\s*(?:[-*•–—]|\d+[.)])\s+")
+_LIST_ITEM_LINE_RE = re.compile(r"^\s*(?:[-*•–—]|(?:\d+[.)、])|（\d+）)\s*")
 _SENTENCE_BOUNDARY_RE = re.compile(
-    r"(?<=[.!?…])\s+(?=(?:[A-ZА-ЯЁ0-9«\"'(\[—–-]|$))"
+    r"(?:(?<=[.!?…])\s+(?=(?:[A-ZА-ЯЁ0-9«\"'(\[—–\-\u3400-\u9fff]|$))"
+    r"|(?<=[。！？])\s*(?=[^\s。！？»”’」』）\])]))"
 )
 _ABBREVIATION_END_RE = re.compile(
     r"(?:^|[\s(])(?:"

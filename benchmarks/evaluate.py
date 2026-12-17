@@ -14,7 +14,16 @@ from trace_compressor import TraceCompressor
 from trace_compressor.embeddings import l2_normalize_rows
 from trace_compressor.pipeline import _extract_tool_dedup_signature
 
-from .dataset import BenchmarkTrace, get_benchmark_traces
+from .dataset import BenchmarkTrace, get_benchmark_traces, load_jsonl_traces
+
+PRESET_TO_MODE: dict[str, Literal["fast", "tools_only", "hybrid"]] = {
+    "fast": "fast",
+    "accurate": "fast",
+    "tools_only": "tools_only",
+    "hybrid": "hybrid",
+    "code": "hybrid",
+    "hybrid_accurate": "hybrid",
+}
 
 
 @dataclass(frozen=True)
@@ -40,6 +49,7 @@ class TraceEvalResult:
     dp_thoughts: int
     dp_tools: int
     selected_indices: tuple[int, ...]
+    language: str = "en"
 
 
 @dataclass(frozen=True)
@@ -115,6 +125,11 @@ def evaluate_trace(
     err_dps = sum(1 for dp in res.decision_points if dp.status == "error")
 
     real_dup_pairs = 0
+    dup_threshold = (
+        compressor.pipeline.dedup_similarity_threshold
+        if compressor.pipeline.dedup_similarity_threshold is not None
+        else 0.94
+    )
     active_embedder = embedder or _find_embedder(compressor)
     if active_embedder is not None and len(res.decision_points) >= 2:
         embs = l2_normalize_rows(
@@ -127,7 +142,7 @@ def evaluate_trace(
         ]
         for i in range(len(res.decision_points)):
             for j in range(i + 1, len(res.decision_points)):
-                if float(sim_mat[i, j]) >= 0.88:
+                if float(sim_mat[i, j]) >= dup_threshold:
                     sa, sb = sigs[i], sigs[j]
                     distinct_target = (
                         sa is not None
@@ -151,6 +166,7 @@ def evaluate_trace(
         split=trace.split,
         mode=trace.mode,
         domain=trace.domain,
+        language=trace.language,
         total_steps=res.total_steps,
         selected_steps=len(res.decision_points),
         compression_ratio=float(res.compression_ratio),
@@ -237,23 +253,28 @@ def summarize_results(
 
 def evaluate_presets(
     config_path: str | Path = "config.yaml",
-    presets: Sequence[Literal["fast", "tools_only", "hybrid"]] = (
-        "fast",
-        "tools_only",
-        "hybrid",
-    ),
+    presets: Sequence[str] = ("fast", "tools_only", "hybrid"),
     split: Literal["dev", "test", "all"] = "all",
     *,
+    language: Literal["en", "ru", "zh"] | None = None,
     traces: Sequence[BenchmarkTrace] | None = None,
     models_dir: str | Path | None = None,
     local_files_only: bool | None = None,
 ) -> list[PresetBenchmarkReport]:
     """Evaluate one or more presets from ``config_path`` on offline benchmark traces."""
-    all_traces = list(traces) if traces is not None else get_benchmark_traces(split=split)
+    all_traces = (
+        list(traces)
+        if traces is not None
+        else get_benchmark_traces(split=split, language=language)
+    )
+    if language is not None and traces is not None:
+        all_traces = [t for t in all_traces if t.language == language]
+
     reports: list[PresetBenchmarkReport] = []
 
     for preset in presets:
-        subset = [t for t in all_traces if t.mode == preset]
+        target_mode = PRESET_TO_MODE.get(preset, preset)
+        subset = [t for t in all_traces if t.mode == target_mode]
         if not subset:
             continue
         compressor = TraceCompressor.from_config(
@@ -287,6 +308,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=["fast", "tools_only", "hybrid"],
         help="Presets to evaluate",
     )
+    parser.add_argument(
+        "--language",
+        choices=("en", "ru", "zh"),
+        default=None,
+        help="Optional language filter (en, ru, zh)",
+    )
+    parser.add_argument(
+        "--dataset",
+        default=None,
+        help="Optional custom JSONL trace file",
+    )
     parser.add_argument("--models-dir", default=None, help="Local models directory")
     parser.add_argument(
         "--offline",
@@ -296,27 +328,56 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--json-out", default=None, help="Optional JSON report path")
     args = parser.parse_args(list(argv) if argv is not None else None)
 
+    custom_traces: list[BenchmarkTrace] | None = None
+    if args.dataset:
+        custom_traces = load_jsonl_traces(args.dataset)
+        if args.split != "all":
+            custom_traces = [t for t in custom_traces if t.split == args.split]
+
     reports = evaluate_presets(
         args.config,
-        presets=args.presets,  # type: ignore[arg-type]
+        presets=args.presets,
         split=args.split,
+        language=args.language,
+        traces=custom_traces,
         models_dir=args.models_dir,
         local_files_only=True if args.offline else None,
     )
 
     print(
-        f"{'Preset':12s} | {'N':2s} | {'Sel/In':9s} | {'Ratio':6s} | "
+        f"{'Preset':14s} | {'N':2s} | {'Sel/In':9s} | {'Ratio':6s} | "
         f"{'Recall':6s} | {'Noise':6s} | {'Err':5s} | {'Dup':5s} | {'Score':6s} | {'Latency':8s}"
     )
-    print("-" * 92)
+    print("-" * 94)
     for rep in reports:
         print(
-            f"{rep.preset:12s} | {rep.num_traces:2d} | "
+            f"{rep.preset:14s} | {rep.num_traces:2d} | "
             f"{rep.total_selected_steps:3d}/{rep.total_input_steps:<5d} | "
             f"{rep.avg_ratio:6.3f} | {rep.group_recall:6.3f} | "
             f"{rep.noise_rate:6.3f} | {rep.err_rate:5.3f} | {rep.real_dup_rate:5.3f} | "
             f"{rep.quality_score:6.2f} | {rep.avg_latency_ms:6.1f}ms"
         )
+
+    multi_lang = any(len({t.language for t in rep.per_trace}) > 1 for rep in reports)
+    if multi_lang:
+        print("\nBy language:")
+        print(
+            f"{'Preset':14s} | {'Lang':4s} | {'N':2s} | {'Recall':6s} | "
+            f"{'Noise':6s} | {'Err':5s} | {'Dup':5s} | {'Score':6s}"
+        )
+        print("-" * 70)
+        for rep in reports:
+            for lang in ("en", "ru", "zh"):
+                subset = [t for t in rep.per_trace if t.language == lang]
+                if not subset:
+                    continue
+                sub_rep = summarize_results(rep.preset, rep.split, subset)
+                print(
+                    f"{rep.preset:14s} | {lang:4s} | {sub_rep.num_traces:2d} | "
+                    f"{sub_rep.group_recall:6.3f} | {sub_rep.noise_rate:6.3f} | "
+                    f"{sub_rep.err_rate:5.3f} | {sub_rep.real_dup_rate:5.3f} | "
+                    f"{sub_rep.quality_score:6.2f}"
+                )
 
     if args.json_out:
         Path(args.json_out).write_text(

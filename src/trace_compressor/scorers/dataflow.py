@@ -12,7 +12,10 @@ import numpy as np
 from ..context import TraceContext
 from .base import BaseScorer, register_scorer
 
-_TOKEN_SPLIT_RE = re.compile(r"[\s()\[\]{}\"',;:=<>|]+")
+_TOKEN_SPLIT_RE = re.compile(
+    r"[\s()\[\]{}\"',;:=<>|，。！？；：、（）【】《》「」『』“”‘’]+"
+)
+_CJK_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _LINE_SUFFIX_RE = re.compile(r":\d+$")
 _NOISE_TOKENS = frozenset(
     {
@@ -50,12 +53,16 @@ _NOISE_TOKENS = frozenset(
 
 def _extract_tokens_from_string(text: str, min_token_len: int) -> set[str]:
     tokens: set[str] = set()
+    cjk_min_len = max(2, min_token_len // 2)
     for raw_part in _TOKEN_SPLIT_RE.split(text):
-        part = _LINE_SUFFIX_RE.sub("", raw_part.strip("`\"'.,!?"))
+        part = _LINE_SUFFIX_RE.sub(
+            "", raw_part.strip("`\"'.,!?，。！？；：、（）【】《》「」『』“”‘’")
+        )
         if not part:
             continue
         low = part.lower()
-        if len(low) >= min_token_len and low not in _NOISE_TOKENS:
+        effective_min = cjk_min_len if _CJK_CHAR_RE.search(low) else min_token_len
+        if len(low) >= effective_min and low not in _NOISE_TOKENS:
             tokens.add(low)
 
         # Also extract path basename and file stem so full paths link to filenames

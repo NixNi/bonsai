@@ -80,12 +80,11 @@ def test_collect_config_models_and_cli_list(
 ) -> None:
     specs = collect_config_models(REPO_CONFIG, presets=["fast", "hybrid_accurate"])
     model_names = {m for m, _ in specs}
-    assert "cointegrated/rubert-tiny2" in model_names
     assert "intfloat/multilingual-e5-small" in model_names
     assert ("MoritzLaurer/mDeBERTa-v3-base-mnli-xnli", "nli") in specs
 
     models_root = tmp_path / "airgap"
-    (models_root / "cointegrated--rubert-tiny2").mkdir(parents=True)
+    (models_root / "intfloat--multilingual-e5-small").mkdir(parents=True)
     rc = models_cli_main(
         [
             "list",
@@ -99,7 +98,7 @@ def test_collect_config_models_and_cli_list(
     )
     assert rc == 0
     out = capsys.readouterr().out
-    assert "cointegrated/rubert-tiny2" in out
+    assert "intfloat/multilingual-e5-small" in out
     assert "LOCAL" in out
 
 
@@ -171,10 +170,19 @@ def test_offline_benchmarks_evaluate_and_tune_smoke() -> None:
         min_peaks=2,
         min_peak_score_floor=0.25,
     )
+    for mode in ("fast", "tools_only", "hybrid"):
+        all_m = get_benchmark_traces(mode=mode)  # type: ignore[arg-type]
+        dev_m = get_benchmark_traces(split="dev", mode=mode)  # type: ignore[arg-type]
+        test_m = get_benchmark_traces(split="test", mode=mode)  # type: ignore[arg-type]
+        assert len(all_m) >= 10
+        assert len(dev_m) >= 5
+        assert len(test_m) >= 5
+        assert {tr.language for tr in all_m} == {"en", "ru", "zh"}
+
     dev_hyb = get_benchmark_traces(split="dev", mode="hybrid")
     test_hyb = get_benchmark_traces(split="test", mode="hybrid")
-    assert len(dev_hyb) == 3
-    assert len(test_hyb) == 3
+    assert len(dev_hyb) == 6
+    assert len(test_hyb) == 6
 
     evals = [evaluate_trace(hyb_comp, tr, embedder=emb) for tr in dev_hyb]
     summary = summarize_results("hybrid_mock", "dev", evals)

@@ -6,12 +6,15 @@ import numpy as np
 import pytest
 
 from trace_compressor import (
+    DataFlowScorer,
     GraphCentralityScorer,
     NLIDecisionScorer,
+    OutputNoveltyScorer,
     SemanticBoundaryScorer,
     StructuralShiftScorer,
     TraceContext,
     TraceDocument,
+    TraceStep,
 )
 from trace_compressor.scorers.nli import resolve_nli_label_indices
 
@@ -189,3 +192,45 @@ def test_structural_shift_specificity_suppresses_meta_planning() -> None:
 
     assert tech_spec[1] > meta_spec[1]
     assert (tech_spec[1] - meta_spec[1]) > (tech_base[1] - meta_base[1])
+
+
+def test_chinese_structural_and_dataflow_scorers() -> None:
+    steps = [
+        "是不是只是Redis内存不够了，或者网络抖动引起的呢？",
+        "让我想想。",
+        "关键结论：必须使用随机TTL与互斥锁避免缓存雪崩。",
+    ]
+    scorer = StructuralShiftScorer(window_size=2, shift_weight=0.6, specificity_weight=0.35)
+    scores = scorer.score(TraceContext(TraceDocument.from_steps(steps)))
+    assert scores[2] > scores[0]
+    assert scores[2] > scores[1]
+    assert scores[1] < 0.25
+
+    tool_doc = TraceDocument(
+        steps=[
+            TraceStep(
+                kind="tool_call",
+                tool_name="grep_code",
+                tool_args={"q": "库存扣减"},
+                tool_output="在订单表发现扣减逻辑 services/inventory.py",
+            ),
+            TraceStep(
+                kind="tool_call",
+                tool_name="read_file",
+                tool_args={"path": "services/cart.py"},
+                tool_output="无关内容",
+            ),
+            TraceStep(
+                kind="tool_call",
+                tool_name="edit_file",
+                tool_args={"path": "services/inventory.py", "note": "修复订单表锁"},
+                tool_output="已更新库存逻辑",
+            ),
+        ]
+    )
+    tool_ctx = TraceContext(tool_doc)
+    df_scores = DataFlowScorer().score(tool_ctx)
+    nov_scores = OutputNoveltyScorer().score(tool_ctx)
+    assert df_scores[0] > df_scores[1]
+    assert nov_scores[0] > 0.0
+    assert nov_scores[2] > 0.0

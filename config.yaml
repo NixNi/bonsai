@@ -1,3 +1,7 @@
+# Model & threshold guide (see README.md "Выбор моделей по языкам и задачам"):
+# - Default encoder: intfloat/multilingual-e5-small (EN/RU/ZH, text_prefix="passage: ", dedup ~0.94, graph threshold ~0.78).
+# - Fast RU+EN only alternative (no CJK): cointegrated/rubert-tiny2 (text_prefix="", dedup ~0.86-0.88, graph threshold ~0.20).
+# - Keep identical model_name + text_prefix in semantic_boundary and graph_centrality to share TraceContext embeddings.
 default_preset: fast
 
 presets:
@@ -8,15 +12,16 @@ presets:
       prominence: 0.08
       normalization: minmax
       include_edges: true
-      dedup_similarity_threshold: 0.88
+      dedup_similarity_threshold: 0.94
       min_peaks: 3
       min_peak_score_floor: 0.30
-      max_ratio: 0.30
+      max_ratio: 0.35
     scorers:
       - name: semantic_boundary
         weight: 0.50
         params:
-          model_name: cointegrated/rubert-tiny2
+          model_name: intfloat/multilingual-e5-small
+          text_prefix: "passage: "
           window_size: 2
           use_depth_score: true
           depth_weight: 0.60
@@ -25,8 +30,9 @@ presets:
       - name: graph_centrality
         weight: 0.30
         params:
-          model_name: cointegrated/rubert-tiny2
-          similarity_threshold: 0.20
+          model_name: intfloat/multilingual-e5-small
+          text_prefix: "passage: "
+          similarity_threshold: 0.78
           damping: 0.85
           continuous: true
           backward_bias: 1.0
@@ -45,10 +51,10 @@ presets:
       prominence: 0.08
       normalization: minmax
       include_edges: true
-      dedup_similarity_threshold: 0.88
+      dedup_similarity_threshold: 0.94
       min_peaks: 3
       min_peak_score_floor: 0.30
-      max_ratio: 0.30
+      max_ratio: 0.35
     scorers:
       - name: semantic_boundary
         weight: 0.35
@@ -64,7 +70,7 @@ presets:
         params:
           model_name: intfloat/multilingual-e5-small
           text_prefix: "passage: "
-          similarity_threshold: 0.25
+          similarity_threshold: 0.78
           damping: 0.85
           continuous: true
           backward_bias: 1.0
@@ -91,8 +97,8 @@ presets:
       include_edges: true
       kind_aware_weights: true
       error_step_penalty: 0.35
-      dedup_similarity_threshold: 0.87
-      tool_dedup_similarity_threshold: 0.88
+      dedup_similarity_threshold: 0.94
+      tool_dedup_similarity_threshold: 0.95
       tool_dedup_min_arg_jaccard: 0.0
       protect_distinct_tool_targets: true
       min_peaks: 3
@@ -128,7 +134,8 @@ presets:
       - name: semantic_boundary
         weight: 0.18
         params:
-          model_name: cointegrated/rubert-tiny2
+          model_name: intfloat/multilingual-e5-small
+          text_prefix: "passage: "
           window_size: 2
           use_depth_score: true
           depth_weight: 0.60
@@ -145,18 +152,19 @@ presets:
       kind_aware_weights: true
       modality_aware_peaks: true
       error_step_penalty: 0.35
-      dedup_similarity_threshold: 0.86
-      tool_dedup_similarity_threshold: 0.87
+      dedup_similarity_threshold: 0.94
+      tool_dedup_similarity_threshold: 0.95
       tool_dedup_min_arg_jaccard: 0.0
       protect_distinct_tool_targets: true
       min_peaks: 3
       min_peak_score_floor: 0.30
-      max_ratio: 0.28
+      max_ratio: 0.36
     scorers:
       - name: semantic_boundary
         weight: 0.22
         params:
-          model_name: cointegrated/rubert-tiny2
+          model_name: intfloat/multilingual-e5-small
+          text_prefix: "passage: "
           window_size: 2
           use_depth_score: true
           depth_weight: 0.60
@@ -165,8 +173,9 @@ presets:
       - name: graph_centrality
         weight: 0.15
         params:
-          model_name: cointegrated/rubert-tiny2
-          similarity_threshold: 0.20
+          model_name: intfloat/multilingual-e5-small
+          text_prefix: "passage: "
+          similarity_threshold: 0.78
           damping: 0.85
           continuous: true
           backward_bias: 1.15
@@ -214,13 +223,13 @@ presets:
       kind_aware_weights: true
       modality_aware_peaks: true
       error_step_penalty: 0.35
-      dedup_similarity_threshold: 0.87
-      tool_dedup_similarity_threshold: 0.88
+      dedup_similarity_threshold: 0.94
+      tool_dedup_similarity_threshold: 0.95
       tool_dedup_min_arg_jaccard: 0.0
       protect_distinct_tool_targets: true
       min_peaks: 3
       min_peak_score_floor: 0.22
-      max_ratio: 0.30
+      max_ratio: 0.36
     scorers:
       - name: semantic_boundary
         weight: 0.22
@@ -237,7 +246,7 @@ presets:
         params:
           model_name: intfloat/multilingual-e5-small
           text_prefix: "passage: "
-          similarity_threshold: 0.20
+          similarity_threshold: 0.78
           damping: 0.85
           continuous: true
           backward_bias: 1.10
@@ -285,13 +294,13 @@ presets:
       kind_aware_weights: true
       modality_aware_peaks: true
       error_step_penalty: 0.35
-      dedup_similarity_threshold: 0.86
-      tool_dedup_similarity_threshold: 0.87
+      dedup_similarity_threshold: 0.94
+      tool_dedup_similarity_threshold: 0.95
       tool_dedup_min_arg_jaccard: 0.0
       protect_distinct_tool_targets: true
       min_peaks: 3
       min_peak_score_floor: 0.30
-      max_ratio: 0.28
+      max_ratio: 0.36
     scorers:
       - name: semantic_boundary
         weight: 0.18
@@ -307,7 +316,7 @@ presets:
         params:
           model_name: intfloat/multilingual-e5-small
           text_prefix: "passage: "
-          similarity_threshold: 0.20
+          similarity_threshold: 0.78
           damping: 0.85
           continuous: true
           backward_bias: 1.15

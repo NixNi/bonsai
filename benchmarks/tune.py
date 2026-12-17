@@ -13,8 +13,9 @@ import numpy as np
 from trace_compressor import DecisionPipeline, TraceCompressor, TraceContext
 from trace_compressor.pipeline import _extract_tool_dedup_signature
 
-from .dataset import BenchmarkTrace, get_benchmark_traces
+from .dataset import BenchmarkTrace, get_benchmark_traces, load_jsonl_traces
 from .evaluate import (
+    PRESET_TO_MODE,
     PresetBenchmarkReport,
     TraceEvalResult,
     _has_terminal_action,
@@ -156,11 +157,16 @@ def _eval_cached(
         err_dps = sum(1 for idx in sel if item.step_statuses[idx] == "error")
 
         real_dup_pairs = 0
+        dup_threshold = (
+            base_pipeline.dedup_similarity_threshold
+            if base_pipeline.dedup_similarity_threshold is not None
+            else 0.94
+        )
         if item.sim_matrix is not None and len(sel) >= 2:
             for a in range(len(sel)):
                 for b in range(a + 1, len(sel)):
                     ia, ib = sel[a], sel[b]
-                    if float(item.sim_matrix[ia, ib]) >= 0.88:
+                    if float(item.sim_matrix[ia, ib]) >= dup_threshold:
                         sa = item.tool_signatures[ia]
                         sb = item.tool_signatures[ib]
                         distinct_target = (
@@ -185,6 +191,7 @@ def _eval_cached(
                 split=tr.split,
                 mode=tr.mode,
                 domain=tr.domain,
+                language=tr.language,
                 total_steps=n,
                 selected_steps=len(sel),
                 compression_ratio=float(len(sel)) / float(n) if n else 0.0,
@@ -317,9 +324,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--config", default="config.yaml", help="Path to config.yaml")
     parser.add_argument(
         "--preset",
-        choices=("fast", "tools_only", "hybrid"),
+        choices=tuple(PRESET_TO_MODE.keys()),
         default="tools_only",
         help="Preset to tune",
+    )
+    parser.add_argument(
+        "--language",
+        choices=("en", "ru", "zh"),
+        default=None,
+        help="Optional language filter (en, ru, zh)",
+    )
+    parser.add_argument(
+        "--dataset",
+        default=None,
+        help="Optional custom JSONL trace file",
     )
     parser.add_argument("--trials", type=int, default=40, help="Number of random trials")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
@@ -337,8 +355,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         models_dir=args.models_dir,
         local_files_only=True if args.offline else None,
     )
-    dev = get_benchmark_traces(split="dev", mode=args.preset)  # type: ignore[arg-type]
-    test = get_benchmark_traces(split="test", mode=args.preset)  # type: ignore[arg-type]
+    target_mode = PRESET_TO_MODE.get(args.preset, args.preset)
+    if args.dataset:
+        all_custom = [
+            t
+            for t in load_jsonl_traces(args.dataset)
+            if t.mode == target_mode
+            and (args.language is None or t.language == args.language)
+        ]
+        dev = [t for t in all_custom if t.split == "dev"]
+        test = [t for t in all_custom if t.split == "test"]
+    else:
+        dev = get_benchmark_traces(
+            split="dev", mode=target_mode, language=args.language
+        )
+        test = get_benchmark_traces(
+            split="test", mode=target_mode, language=args.language
+        )
 
     result = tune_preset(
         compressor,

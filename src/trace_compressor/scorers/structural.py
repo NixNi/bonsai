@@ -14,7 +14,34 @@ from ..context import TraceContext
 from .base import BaseScorer, register_scorer
 
 _WORD_TOKEN_RE = re.compile(r"\w+", re.UNICODE)
-_CLAUSE_PUNCT_RE = re.compile(r"[,;:—–()]")
+_CJK_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_NON_CJK_WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё0-9_]+")
+_CJK_RUN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+")
+_CLAUSE_PUNCT_RE = re.compile(r"[,;:—–()，；：、（）]")
+
+
+def _tokenize_mixed_text(text: str) -> list[str]:
+    """Tokenize mixed EN/RU/CJK text using words for alphabetic scripts and CJK bigrams."""
+    if not _CJK_CHAR_RE.search(text):
+        return _WORD_TOKEN_RE.findall(text)
+
+    tokens = _NON_CJK_WORD_RE.findall(text)
+    for run in _CJK_RUN_RE.findall(text):
+        if len(run) == 1:
+            tokens.append(run)
+        else:
+            for idx in range(len(run) - 1):
+                tokens.append(run[idx : idx + 2])
+    return tokens
+
+
+def _effective_word_count(text: str) -> int:
+    """Count word-equivalent units so CJK sentences without spaces aren't treated as 1 word."""
+    cjk_chars = len(_CJK_CHAR_RE.findall(text))
+    if cjk_chars == 0:
+        return len(text.split())
+    non_cjk_words = len(_NON_CJK_WORD_RE.findall(text))
+    return max(1, non_cjk_words + int(cjk_chars / 2.5))
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,16 +57,24 @@ def _extract_structural_features(texts: list[str]) -> list[_StepStructuralFeatur
     features: list[_StepStructuralFeatures] = []
     for raw in texts:
         text = raw.strip()
-        tokens = _WORD_TOKEN_RE.findall(text)
+        tokens = _tokenize_mixed_text(text)
         token_count = len(tokens)
-        word_count = len(text.split())
+        word_count = _effective_word_count(text)
         char_count = len(text)
-        is_leadin = text.endswith(":")
+        is_leadin = text.endswith((":", "："))
 
-        has_question = 1.0 if "?" in text else 0.0
+        has_question = 1.0 if ("?" in text or "？" in text) else 0.0
         has_hesitation = (
             1.0
-            if ("..." in text or "…" in text or "?!" in text or "??" in text)
+            if (
+                "..." in text
+                or "…" in text
+                or "……" in text
+                or "?!" in text
+                or "？！" in text
+                or "??" in text
+                or "？？" in text
+            )
             else 0.0
         )
         clause_count = len(_CLAUSE_PUNCT_RE.findall(text))
@@ -47,15 +82,17 @@ def _extract_structural_features(texts: list[str]) -> list[_StepStructuralFeatur
 
         if (
             not is_leadin
-            and (text.endswith(".") or text.endswith("!"))
-            and not (text.endswith("...") or text.endswith("…"))
+            and text.endswith((".", "!", "。", "！"))
+            and not text.endswith(("...", "…", "……"))
             and "?" not in text
+            and "？" not in text
         ):
             assertive_ending = 1.0
         elif (
             not is_leadin
             and "?" not in text
-            and not (text.endswith("...") or text.endswith("…"))
+            and "？" not in text
+            and not text.endswith(("...", "…", "……"))
         ):
             assertive_ending = 0.5
         else:
@@ -89,7 +126,7 @@ def _compute_thought_specificity(thought_texts: list[str]) -> np.ndarray:
     if m == 0:
         return np.empty(0, dtype=np.float64)
 
-    tokenized = [_WORD_TOKEN_RE.findall(raw.strip()) for raw in thought_texts]
+    tokenized = [_tokenize_mixed_text(raw.strip()) for raw in thought_texts]
     df: Counter[str] = Counter()
     for tokens in tokenized:
         for tok in {t.lower() for t in tokens}:

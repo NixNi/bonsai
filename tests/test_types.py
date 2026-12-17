@@ -40,6 +40,22 @@ def test_split_trace_text_empty() -> None:
     assert split_trace_text("   \n\n  ") == []
 
 
+def test_split_trace_text_chinese_cjk() -> None:
+    raw = (
+        "数据库查询延迟突然升高。是不是触发了锁等待？我们需要立刻排查！\n\n"
+        "1、检查PostgreSQL活动连接与锁等待。\n"
+        "2、关闭同步审计触发器。"
+    )
+    steps = split_trace_text(raw)
+    assert steps == [
+        "数据库查询延迟突然升高。",
+        "是不是触发了锁等待？",
+        "我们需要立刻排查！",
+        "检查PostgreSQL活动连接与锁等待。",
+        "关闭同步审计触发器。",
+    ]
+
+
 def test_trace_step_and_document_constructors() -> None:
     step = TraceStep(text="Step one.", id="s-1", metadata={"turn": 1, "lang": "en"})
     doc_from_steps = TraceDocument.from_steps([step, "Step two.", "   "])
