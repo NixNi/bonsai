@@ -58,11 +58,17 @@ class SemanticBoundaryScorer(BaseScorer):
         text_prefix: str = "",
         embedder: EmbedderProtocol | None = None,
         embedding_cache_key: str | None = None,
+        final_step_novelty_weight: float = 0.0,
     ) -> None:
         if window_size < 1:
             raise ValueError(f"window_size must be >= 1, got {window_size}")
         if not 0.0 <= depth_weight <= 1.0:
             raise ValueError(f"depth_weight must be in [0, 1], got {depth_weight}")
+        if not 0.0 <= final_step_novelty_weight <= 1.0:
+            raise ValueError(
+                "final_step_novelty_weight must be in [0, 1], "
+                f"got {final_step_novelty_weight}"
+            )
 
         self.model_name = model_name
         self.window_size = int(window_size)
@@ -79,6 +85,7 @@ class SemanticBoundaryScorer(BaseScorer):
             text_prefix=text_prefix,
         )
         self._embedding_cache_key = embedding_cache_key
+        self.final_step_novelty_weight = float(final_step_novelty_weight)
 
     @property
     def embedding_cache_key(self) -> str:
@@ -126,7 +133,27 @@ class SemanticBoundaryScorer(BaseScorer):
 
         scores = np.zeros(n, dtype=np.float64)
         scores[: n - 1] = gap_scores
-        scores[n - 1] = 0.0
+        if self.final_step_novelty_weight > 0.0 and n >= 2:
+            left_ctx = embeddings[max(0, n - 1 - w) : n - 1].mean(axis=0)
+            left_norm = np.linalg.norm(left_ctx)
+            if left_norm <= 1e-12:
+                last_sim = 0.0
+            else:
+                last_sim = float(
+                    np.clip(
+                        np.dot(left_ctx / left_norm, embeddings[n - 1]), -1.0, 1.0
+                    )
+                )
+            base_scale = (
+                (1.0 - self.depth_weight)
+                if (self.use_depth_score and len(gap_similarities) >= 2)
+                else 1.0
+            )
+            scores[n - 1] = (
+                self.final_step_novelty_weight * base_scale * max(0.0, 1.0 - last_sim)
+            )
+        else:
+            scores[n - 1] = 0.0
         return scores
 
     @classmethod

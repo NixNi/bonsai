@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
+import re
 from typing import Any, Literal
 
 import numpy as np
@@ -20,6 +21,54 @@ from .scorers import (
     create_scorer,
 )
 from .types import CompressionResult, DecisionPoint, TraceDocument, TraceStep
+
+_URL_SCHEME_RE = re.compile(r"^https?://", re.IGNORECASE)
+_TOOL_ARG_SPLIT_RE = re.compile(r"[\s/\\?&=:,'\"()\[\]{}|;]+")
+_STRUCTURED_TARGET_KEYS = (
+    "url",
+    "uri",
+    "href",
+    "path",
+    "file",
+    "file_path",
+    "ref",
+    "selector",
+)
+_ToolSignature = tuple[str, frozenset[str], tuple[str, str] | None]
+
+
+def _extract_tool_dedup_signature(step: TraceStep) -> _ToolSignature | None:
+    if step.kind == "thought":
+        return None
+    tool_name = (step.tool_name or "").strip().lower()
+    tokens: set[str] = set()
+    target: tuple[str, str] | None = None
+
+    def _collect(val: Any) -> None:
+        if val is None or isinstance(val, bool):
+            return
+        if isinstance(val, dict):
+            for v in val.values():
+                _collect(v)
+        elif isinstance(val, (list, tuple, set)):
+            for item in val:
+                _collect(item)
+        else:
+            cleaned = _URL_SCHEME_RE.sub("", str(val).strip())
+            for part in _TOOL_ARG_SPLIT_RE.split(cleaned):
+                low = part.lower()
+                if low:
+                    tokens.add(low)
+
+    if step.tool_args:
+        _collect(step.tool_args)
+        for key in _STRUCTURED_TARGET_KEYS:
+            raw_val = step.tool_args.get(key)
+            if isinstance(raw_val, str) and raw_val.strip():
+                norm_val = raw_val.strip().lower().rstrip("/") or "/"
+                target = (key, norm_val)
+                break
+    return (tool_name, frozenset(tokens), target)
 
 
 def normalize_scores(
@@ -68,6 +117,10 @@ class DecisionPipeline:
         include_edges: bool = True,
         kind_aware_weights: bool = True,
         dedup_similarity_threshold: float | None = None,
+        tool_dedup_similarity_threshold: float | None = None,
+        tool_dedup_min_arg_jaccard: float = 0.0,
+        protect_distinct_tool_targets: bool = False,
+        modality_aware_peaks: bool = False,
         error_step_penalty: float = 1.0,
         min_peaks: int = 0,
         min_peak_score_floor: float = 0.15,
@@ -88,6 +141,18 @@ class DecisionPipeline:
             raise ValueError(
                 "dedup_similarity_threshold must be in (0, 1], "
                 f"got {dedup_similarity_threshold}"
+            )
+        if tool_dedup_similarity_threshold is not None and not (
+            0.0 < tool_dedup_similarity_threshold <= 1.0
+        ):
+            raise ValueError(
+                "tool_dedup_similarity_threshold must be in (0, 1], "
+                f"got {tool_dedup_similarity_threshold}"
+            )
+        if not 0.0 <= tool_dedup_min_arg_jaccard <= 1.0:
+            raise ValueError(
+                "tool_dedup_min_arg_jaccard must be in [0, 1], "
+                f"got {tool_dedup_min_arg_jaccard}"
             )
         if not 0.0 <= error_step_penalty <= 1.0:
             raise ValueError(
@@ -111,6 +176,14 @@ class DecisionPipeline:
             if dedup_similarity_threshold is not None
             else None
         )
+        self.tool_dedup_similarity_threshold = (
+            float(tool_dedup_similarity_threshold)
+            if tool_dedup_similarity_threshold is not None
+            else None
+        )
+        self.tool_dedup_min_arg_jaccard = float(tool_dedup_min_arg_jaccard)
+        self.protect_distinct_tool_targets = bool(protect_distinct_tool_targets)
+        self.modality_aware_peaks = bool(modality_aware_peaks)
         self.error_step_penalty = float(error_step_penalty)
         self.min_peaks = int(min_peaks)
         self.min_peak_score_floor = float(min_peak_score_floor)
@@ -226,26 +299,88 @@ class DecisionPipeline:
         peaks, _ = find_peaks(arr, **peak_kwargs)
         return np.asarray(peaks, dtype=np.intp)
 
+    def _is_duplicate(
+        self,
+        idx: int,
+        kept_idx: int,
+        norm_embs: np.ndarray,
+        step_kinds: Sequence[str] | None,
+        tool_signatures: Sequence[_ToolSignature | None] | None,
+    ) -> bool:
+        both_tools = (
+            step_kinds is not None
+            and step_kinds[idx] != "thought"
+            and step_kinds[kept_idx] != "thought"
+        )
+        if both_tools:
+            if self.protect_distinct_tool_targets and tool_signatures is not None:
+                sig_a = tool_signatures[idx]
+                sig_b = tool_signatures[kept_idx]
+                if (
+                    sig_a is not None
+                    and sig_b is not None
+                    and sig_a[0] == sig_b[0]
+                    and sig_a[2] is not None
+                    and sig_b[2] is not None
+                    and sig_a[2] != sig_b[2]
+                ):
+                    return False
+
+            thresh = (
+                self.tool_dedup_similarity_threshold
+                if self.tool_dedup_similarity_threshold is not None
+                else self.dedup_similarity_threshold
+            )
+            if thresh is None:
+                return False
+            sim = float(np.dot(norm_embs[idx], norm_embs[kept_idx]))
+            if sim < thresh:
+                return False
+            if self.tool_dedup_min_arg_jaccard > 0.0 and tool_signatures is not None:
+                sig_a = tool_signatures[idx]
+                sig_b = tool_signatures[kept_idx]
+                if sig_a is not None and sig_b is not None:
+                    if sig_a[0] != sig_b[0]:
+                        return False
+                    args_a, args_b = sig_a[1], sig_b[1]
+                    if not args_a and not args_b:
+                        jaccard = 1.0
+                    else:
+                        union = args_a | args_b
+                        jaccard = (
+                            float(len(args_a & args_b)) / float(len(union))
+                            if union
+                            else 1.0
+                        )
+                    return jaccard >= self.tool_dedup_min_arg_jaccard
+            return True
+
+        if self.dedup_similarity_threshold is None:
+            return False
+        sim = float(np.dot(norm_embs[idx], norm_embs[kept_idx]))
+        return sim >= self.dedup_similarity_threshold
+
     def _deduplicate_peaks(
         self,
         candidates: np.ndarray,
         arr: np.ndarray,
         norm_embs: np.ndarray | None,
+        step_kinds: Sequence[str] | None = None,
+        tool_signatures: Sequence[_ToolSignature | None] | None = None,
     ) -> np.ndarray:
-        if (
-            self.dedup_similarity_threshold is None
-            or norm_embs is None
-            or len(candidates) <= 1
-        ):
+        has_thresh = (
+            self.dedup_similarity_threshold is not None
+            or self.tool_dedup_similarity_threshold is not None
+        )
+        if not has_thresh or norm_embs is None or len(candidates) <= 1:
             return candidates
 
         order = np.argsort(-arr[candidates], kind="stable")
         kept: list[int] = []
         for pos in order.tolist():
             idx = int(candidates[pos])
-            if all(
-                float(np.dot(norm_embs[idx], norm_embs[k]))
-                < self.dedup_similarity_threshold
+            if not any(
+                self._is_duplicate(idx, k, norm_embs, step_kinds, tool_signatures)
                 for k in kept
             ):
                 kept.append(idx)
@@ -256,6 +391,8 @@ class DecisionPipeline:
         combined_scores: np.ndarray,
         *,
         embeddings: np.ndarray | None = None,
+        step_kinds: Sequence[str] | None = None,
+        tool_signatures: Sequence[_ToolSignature | None] | None = None,
     ) -> np.ndarray:
         """Select non-overlapping, optionally semantically deduplicated local peak indices."""
         arr = np.asarray(combined_scores, dtype=np.float64)
@@ -271,11 +408,55 @@ class DecisionPipeline:
         ):
             norm_embs = l2_normalize_rows(embeddings)
 
-        selected = self._deduplicate_peaks(
-            self._find_local_peaks(arr, self.min_score, self.prominence),
-            arr,
-            norm_embs,
+        use_modality_streams = (
+            self.modality_aware_peaks
+            and step_kinds is not None
+            and any(k == "thought" for k in step_kinds)
+            and any(k != "thought" for k in step_kinds)
         )
+
+        if use_modality_streams:
+            assert step_kinds is not None
+            thought_idx = np.array(
+                [i for i, k in enumerate(step_kinds) if k == "thought"],
+                dtype=np.intp,
+            )
+            tool_idx = np.array(
+                [i for i, k in enumerate(step_kinds) if k != "thought"],
+                dtype=np.intp,
+            )
+            stream_pos: dict[int, tuple[int, int]] = {}
+            for pos, orig in enumerate(thought_idx.tolist()):
+                stream_pos[orig] = (0, pos)
+            for pos, orig in enumerate(tool_idx.tolist()):
+                stream_pos[orig] = (1, pos)
+
+            def _find_stream_candidates(
+                height: float, prominence: float | None
+            ) -> np.ndarray:
+                t_local = self._find_local_peaks(arr[thought_idx], height, prominence)
+                l_local = self._find_local_peaks(arr[tool_idx], height, prominence)
+                return np.sort(
+                    np.concatenate((thought_idx[t_local], tool_idx[l_local])).astype(
+                        np.intp
+                    )
+                )
+
+            selected = self._deduplicate_peaks(
+                _find_stream_candidates(self.min_score, self.prominence),
+                arr,
+                norm_embs,
+                step_kinds,
+                tool_signatures,
+            )
+        else:
+            selected = self._deduplicate_peaks(
+                self._find_local_peaks(arr, self.min_score, self.prominence),
+                arr,
+                norm_embs,
+                step_kinds,
+                tool_signatures,
+            )
 
         target = min(self.min_peaks, n)
         if self.min_peaks > 0 and len(selected) < target:
@@ -283,7 +464,26 @@ class DecisionPipeline:
             relaxed_prom = (
                 self.prominence * 0.5 if self.prominence is not None else None
             )
-            relaxed = self._find_local_peaks(arr, floor, relaxed_prom)
+            if use_modality_streams:
+                relaxed = np.sort(
+                    np.concatenate(
+                        (
+                            thought_idx[
+                                self._find_local_peaks(
+                                    arr[thought_idx], floor, relaxed_prom
+                                )
+                            ],
+                            tool_idx[
+                                self._find_local_peaks(
+                                    arr[tool_idx], floor, relaxed_prom
+                                )
+                            ],
+                        )
+                    ).astype(np.intp)
+                )
+            else:
+                relaxed = self._find_local_peaks(arr, floor, relaxed_prom)
+
             order = np.argsort(-arr[relaxed], kind="stable")
             kept = [int(x) for x in selected.tolist()]
             kept_set = set(kept)
@@ -291,16 +491,19 @@ class DecisionPipeline:
                 cand = int(relaxed[pos])
                 if cand in kept_set:
                     continue
-                if any(abs(cand - k) < self.peak_distance for k in kept):
-                    continue
-                if (
-                    norm_embs is not None
-                    and self.dedup_similarity_threshold is not None
-                    and any(
-                        float(np.dot(norm_embs[cand], norm_embs[k]))
-                        >= self.dedup_similarity_threshold
+                if use_modality_streams:
+                    cand_stream, cand_pos = stream_pos[cand]
+                    if any(
+                        stream_pos[k][0] == cand_stream
+                        and abs(stream_pos[k][1] - cand_pos) < self.peak_distance
                         for k in kept
-                    )
+                    ):
+                        continue
+                elif any(abs(cand - k) < self.peak_distance for k in kept):
+                    continue
+                if norm_embs is not None and any(
+                    self._is_duplicate(cand, k, norm_embs, step_kinds, tool_signatures)
+                    for k in kept
                 ):
                     continue
                 kept.append(cand)
@@ -326,6 +529,10 @@ class TraceCompressor:
         include_edges: bool = True,
         kind_aware_weights: bool = True,
         dedup_similarity_threshold: float | None = None,
+        tool_dedup_similarity_threshold: float | None = None,
+        tool_dedup_min_arg_jaccard: float = 0.0,
+        protect_distinct_tool_targets: bool = False,
+        modality_aware_peaks: bool = False,
         error_step_penalty: float = 1.0,
         min_peaks: int = 0,
         min_peak_score_floor: float = 0.15,
@@ -341,6 +548,10 @@ class TraceCompressor:
             include_edges=include_edges,
             kind_aware_weights=kind_aware_weights,
             dedup_similarity_threshold=dedup_similarity_threshold,
+            tool_dedup_similarity_threshold=tool_dedup_similarity_threshold,
+            tool_dedup_min_arg_jaccard=tool_dedup_min_arg_jaccard,
+            protect_distinct_tool_targets=protect_distinct_tool_targets,
+            modality_aware_peaks=modality_aware_peaks,
             error_step_penalty=error_step_penalty,
             min_peaks=min_peaks,
             min_peak_score_floor=min_peak_score_floor,
@@ -483,6 +694,16 @@ class TraceCompressor:
             dedup_similarity_threshold=pipeline_cfg.get(
                 "dedup_similarity_threshold", None
             ),
+            tool_dedup_similarity_threshold=pipeline_cfg.get(
+                "tool_dedup_similarity_threshold", None
+            ),
+            tool_dedup_min_arg_jaccard=pipeline_cfg.get(
+                "tool_dedup_min_arg_jaccard", 0.0
+            ),
+            protect_distinct_tool_targets=pipeline_cfg.get(
+                "protect_distinct_tool_targets", False
+            ),
+            modality_aware_peaks=pipeline_cfg.get("modality_aware_peaks", False),
             error_step_penalty=pipeline_cfg.get("error_step_penalty", 1.0),
             min_peaks=pipeline_cfg.get("min_peaks", 0),
             min_peak_score_floor=pipeline_cfg.get("min_peak_score_floor", 0.15),
@@ -575,9 +796,12 @@ class TraceCompressor:
             step_statuses=step_statuses,
         )
         cached_embeddings = self._get_cached_embeddings(ctx)
+        tool_signatures = [_extract_tool_dedup_signature(s) for s in doc.steps]
         peak_indices = self.pipeline.select_peaks(
             combined_scores,
             embeddings=cached_embeddings,
+            step_kinds=step_kinds,
+            tool_signatures=tool_signatures,
         )
 
         decision_points: list[DecisionPoint] = []

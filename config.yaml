@@ -17,6 +17,7 @@ presets:
           window_size: 2
           use_depth_score: true
           depth_weight: 0.60
+          final_step_novelty_weight: 0.85
           device: cpu
       - name: graph_centrality
         weight: 0.30
@@ -25,6 +26,7 @@ presets:
           similarity_threshold: 0.20
           damping: 0.85
           continuous: true
+          backward_bias: 1.10
           device: cpu
       - name: structural_shift
         weight: 0.20
@@ -49,6 +51,7 @@ presets:
           window_size: 2
           use_depth_score: true
           depth_weight: 0.60
+          final_step_novelty_weight: 0.85
       - name: graph_centrality
         weight: 0.20
         params:
@@ -57,6 +60,7 @@ presets:
           similarity_threshold: 0.25
           damping: 0.85
           continuous: true
+          backward_bias: 1.10
       - name: nli_decision
         weight: 0.30
         params:
@@ -80,6 +84,9 @@ presets:
       kind_aware_weights: true
       error_step_penalty: 0.35
       dedup_similarity_threshold: 0.87
+      tool_dedup_similarity_threshold: 0.88
+      tool_dedup_min_arg_jaccard: 0.0
+      protect_distinct_tool_targets: true
       min_peaks: 3
       min_peak_score_floor: 0.18
     scorers:
@@ -110,18 +117,23 @@ presets:
           window_size: 2
           use_depth_score: true
           depth_weight: 0.60
+          final_step_novelty_weight: 0.85
           device: cpu
 
   hybrid:
     pipeline:
       peak_distance: 2
-      min_score: 0.62
+      min_score: 0.65
       prominence: 0.08
       normalization: minmax
       include_edges: true
       kind_aware_weights: true
+      modality_aware_peaks: true
       error_step_penalty: 0.35
       dedup_similarity_threshold: 0.86
+      tool_dedup_similarity_threshold: 0.87
+      tool_dedup_min_arg_jaccard: 0.0
+      protect_distinct_tool_targets: true
       min_peaks: 3
       min_peak_score_floor: 0.30
     scorers:
@@ -132,6 +144,7 @@ presets:
           window_size: 2
           use_depth_score: true
           depth_weight: 0.60
+          final_step_novelty_weight: 0.85
           device: cpu
       - name: graph_centrality
         weight: 0.15
@@ -140,6 +153,7 @@ presets:
           similarity_threshold: 0.20
           damping: 0.85
           continuous: true
+          backward_bias: 1.15
           device: cpu
       - name: structural_shift
         weight: 0.15

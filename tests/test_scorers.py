@@ -121,3 +121,54 @@ def test_nli_decision_scorer_with_mock_and_label_resolution(
         {0: "contradiction", 1: "neutral", 2: "entailment"}
     )
     assert (entail_idx2, contra_idx2) == (2, 0)
+
+
+def test_semantic_boundary_final_step_novelty(mock_embedder: MockEmbedder) -> None:
+    steps = [
+        "[topic_a] Inspecting SQL queries.",
+        "[topic_a] Checking query plans.",
+        "[topic_a] Looking at indexes.",
+        "[topic_b] Final decision: switch to Redis caching.",
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    default_scorer = SemanticBoundaryScorer(embedder=mock_embedder, window_size=2)
+    assert default_scorer.score(ctx)[-1] == 0.0
+
+    novelty_scorer = SemanticBoundaryScorer(
+        embedder=mock_embedder,
+        window_size=2,
+        final_step_novelty_weight=0.70,
+    )
+    novelty_scores = novelty_scorer.score(ctx)
+    assert novelty_scores[-1] > 0.2
+
+    rep_steps = [
+        "[topic_a] Inspecting SQL queries.",
+        "[topic_a] Checking query plans.",
+        "[topic_a] Looking at indexes.",
+        "[topic_a] Still checking SQL queries.",
+    ]
+    rep_scores = novelty_scorer.score(TraceContext(TraceDocument.from_steps(rep_steps)))
+    assert rep_scores[-1] < 0.1
+    assert novelty_scores[-1] > rep_scores[-1]
+
+
+def test_graph_centrality_backward_bias_favors_late_synthesis(
+    mock_embedder: MockEmbedder,
+) -> None:
+    steps = [
+        "[hub] Initial goal mentioning alpha and beta.",
+        "[topic_a] Working on alpha.",
+        "[topic_b] Working on beta.",
+        "[hub] Final conclusion linking alpha and beta.",
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scorer = GraphCentralityScorer(
+        embedder=mock_embedder,
+        similarity_threshold=0.1,
+        continuous=True,
+        backward_bias=1.6,
+    )
+    scores = scorer.score(ctx)
+    assert pytest.approx(float(np.sum(scores)), rel=1e-5) == 1.0
+    assert scores[-1] > scores[0]

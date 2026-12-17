@@ -39,11 +39,14 @@ class GraphCentralityScorer(BaseScorer):
         text_prefix: str = "",
         embedder: EmbedderProtocol | None = None,
         embedding_cache_key: str | None = None,
+        backward_bias: float = 1.0,
     ) -> None:
         if not 0.0 < damping < 1.0:
             raise ValueError(f"damping must be in (0, 1), got {damping}")
         if max_iter < 1:
             raise ValueError(f"max_iter must be >= 1, got {max_iter}")
+        if backward_bias <= 0.0:
+            raise ValueError(f"backward_bias must be > 0, got {backward_bias}")
 
         self.model_name = model_name
         self.similarity_threshold = float(similarity_threshold)
@@ -62,6 +65,7 @@ class GraphCentralityScorer(BaseScorer):
             text_prefix=text_prefix,
         )
         self._embedding_cache_key = embedding_cache_key
+        self.backward_bias = float(backward_bias)
 
     @property
     def embedding_cache_key(self) -> str:
@@ -96,6 +100,11 @@ class GraphCentralityScorer(BaseScorer):
 
         if np.all(adj <= 1e-12):
             adj = sim.copy()
+
+        if self.backward_bias != 1.0:
+            upper_mask = np.triu(np.ones((n, n), dtype=bool), k=1)
+            adj = adj.copy()
+            adj[upper_mask] *= self.backward_bias
 
         row_sums = adj.sum(axis=1, keepdims=True)
         transition = np.empty_like(adj, dtype=np.float64)

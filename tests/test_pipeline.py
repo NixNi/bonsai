@@ -223,3 +223,78 @@ def test_pipeline_min_peaks_fallback_respects_floor_and_dedup() -> None:
     )
     peaks = pipeline.select_peaks(scores, embeddings=embs)
     assert peaks.tolist() == [0, 3, 6]
+
+
+def test_pipeline_tool_argument_aware_deduplication() -> None:
+    pipeline = DecisionPipeline(
+        peak_distance=2,
+        min_score=0.5,
+        prominence=0.05,
+        dedup_similarity_threshold=0.86,
+        tool_dedup_similarity_threshold=0.88,
+        protect_distinct_tool_targets=True,
+    )
+    # Two browser_navigate calls to different paths (high semantic sim 0.99, distinct url target),
+    # plus two duplicate empty browser_snapshot calls, plus two near-duplicate terminal grep calls.
+    steps = [
+        TraceStep(kind="tool_call", tool_name="browser_navigate", tool_args={"url": "https://shop.test/users"}),
+        TraceStep(kind="tool_call", tool_name="browser_snapshot", tool_args={}),
+        TraceStep(kind="tool_call", tool_name="browser_navigate", tool_args={"url": "https://shop.test/orders"}),
+        TraceStep(kind="tool_call", tool_name="browser_snapshot", tool_args={}),
+        TraceStep(kind="tool_call", tool_name="terminal", tool_args={"command": "grep -rn foo src/api"}),
+        TraceStep(kind="tool_call", tool_name="terminal", tool_args={"command": "grep -rn foo src/api 2>/dev/null | head -20"}),
+    ]
+    from trace_compressor.pipeline import _extract_tool_dedup_signature
+
+    spaced_steps = [
+        steps[0],
+        TraceStep(kind="tool_call", tool_name="noop", tool_args={}),
+        steps[2],
+        TraceStep(kind="tool_call", tool_name="noop", tool_args={}),
+        steps[1],
+        TraceStep(kind="tool_call", tool_name="noop", tool_args={}),
+        steps[3],
+        TraceStep(kind="tool_call", tool_name="noop", tool_args={}),
+        steps[4],
+        TraceStep(kind="tool_call", tool_name="noop", tool_args={}),
+        steps[5],
+    ]
+    spaced_scores = np.array([0.85, 0.05, 0.90, 0.05, 0.70, 0.05, 0.65, 0.05, 0.80, 0.05, 0.75])
+    embs = np.array(
+        [
+            [1.0, 0.05, 0.0],   # nav /users
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],    # nav /orders (cos with idx 0 > 0.99, distinct URL -> kept!)
+            [0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],    # snapshot {}
+            [0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],    # snapshot {} (no target -> deduped!)
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],    # terminal grep foo
+            [0.0, 0.0, 0.0],
+            [0.0, 0.05, 1.0],   # terminal grep foo | head -20 (cos > 0.99, no target key -> deduped!)
+        ]
+    )
+    peaks = pipeline.select_peaks(
+        spaced_scores,
+        embeddings=embs,
+        step_kinds=[s.kind for s in spaced_steps],
+        tool_signatures=[_extract_tool_dedup_signature(s) for s in spaced_steps],
+    )
+    # idx 0 (/users) and idx 2 (/orders) BOTH survive; idx 6 (dup snapshot) and idx 10 (dup grep) are dropped
+    assert peaks.tolist() == [0, 2, 4, 8]
+
+
+def test_pipeline_modality_aware_peaks_preserves_adjacent_thought_and_tool() -> None:
+    pipeline = DecisionPipeline(
+        peak_distance=2,
+        min_score=0.60,
+        prominence=0.05,
+        modality_aware_peaks=True,
+    )
+    step_kinds = ["thought", "tool_call", "thought", "tool_call", "thought", "tool_call"]
+    # Step 4 (thought=1.0) and Step 5 (tool_call=0.80) are adjacent!
+    # Also Step 0 (thought=0.85) and Step 1 (tool_call=0.75) are adjacent.
+    scores = np.array([0.85, 0.75, 0.10, 0.15, 1.00, 0.80])
+    peaks = pipeline.select_peaks(scores, step_kinds=step_kinds)
+    assert peaks.tolist() == [0, 1, 4, 5]
