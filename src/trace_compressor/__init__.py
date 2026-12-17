@@ -2,6 +2,13 @@
 
 from .context import TraceContext
 from .embeddings import EmbedderProtocol, SentenceTransformerEmbedder
+from .models import (
+    download_model,
+    download_preset_models,
+    is_offline_mode,
+    resolve_model_source,
+    safe_model_dirname,
+)
 from .pipeline import DecisionPipeline, TraceCompressor, normalize_scores
 from .scorers import (
     SCORER_REGISTRY,
@@ -56,4 +63,9 @@ __all__ = [
     "split_trace_text",
     "EmbedderProtocol",
     "SentenceTransformerEmbedder",
+    "download_model",
+    "download_preset_models",
+    "is_offline_mode",
+    "resolve_model_source",
+    "safe_model_dirname",
 ]

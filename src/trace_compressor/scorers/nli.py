@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 import numpy as np
 
 from ..context import TraceContext
+from ..models import resolve_model_source
 from .base import BaseScorer, register_scorer
 
 DEFAULT_NLI_MODEL = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
@@ -15,7 +17,7 @@ DEFAULT_HYPOTHESIS = (
     "This statement makes a decision, draws a conclusion, or changes direction."
 )
 
-_NLI_MODEL_CACHE: dict[tuple[str, str | None], tuple[Any, Any, int, int | None]] = {}
+_NLI_MODEL_CACHE: dict[tuple[str, str | None, str | None, bool], tuple[Any, Any, int, int | None]] = {}
 
 
 @runtime_checkable
@@ -68,6 +70,9 @@ class HuggingFaceNLIPredictor:
         max_length: int = 256,
         device: str | None = None,
         score_mode: Literal["entailment", "entailment_vs_contradiction"] = "entailment",
+        local_files_only: bool | None = None,
+        models_dir: str | Path | None = None,
+        cache_dir: str | None = None,
     ) -> None:
         if score_mode not in ("entailment", "entailment_vs_contradiction"):
             raise ValueError(
@@ -79,6 +84,9 @@ class HuggingFaceNLIPredictor:
         self.max_length = int(max_length)
         self.device = device
         self.score_mode = score_mode
+        self.local_files_only = local_files_only
+        self.models_dir = str(models_dir) if models_dir is not None else None
+        self.cache_dir = str(cache_dir) if cache_dir is not None else None
 
     @property
     def cache_key(self) -> str:
@@ -95,11 +103,34 @@ class HuggingFaceNLIPredictor:
                 "Install them with: pip install 'trace-compressor[nli]'"
             ) from exc
 
+        resolved_source, offline = resolve_model_source(
+            self.model_name,
+            models_dir=self.models_dir,
+            local_files_only=self.local_files_only,
+        )
         resolved_device = self.device or ("cuda" if torch.cuda.is_available() else "cpu")
-        key = (self.model_name, resolved_device)
+        key = (resolved_source, resolved_device, self.cache_dir, offline)
         if key not in _NLI_MODEL_CACHE:
-            tokenizer = AutoTokenizer.from_pretrained(self.model_name)
-            model = AutoModelForSequenceClassification.from_pretrained(self.model_name)
+            try:
+                tokenizer = AutoTokenizer.from_pretrained(
+                    resolved_source,
+                    local_files_only=offline,
+                    cache_dir=self.cache_dir,
+                )
+                model = AutoModelForSequenceClassification.from_pretrained(
+                    resolved_source,
+                    local_files_only=offline,
+                    cache_dir=self.cache_dir,
+                )
+            except OSError as exc:
+                if offline:
+                    raise FileNotFoundError(
+                        f"Offline mode is active and NLI model {self.model_name!r} "
+                        f"(resolved: {resolved_source!r}) was not found locally. "
+                        "Download weights via 'trace-compressor-models download' and set "
+                        "models_dir / TRACE_COMPRESSOR_MODELS_DIR."
+                    ) from exc
+                raise
             model.to(resolved_device)
             model.eval()
             entail_idx, contra_idx = resolve_nli_label_indices(
@@ -172,6 +203,9 @@ class NLIDecisionScorer(BaseScorer):
         device: str | None = None,
         score_mode: Literal["entailment", "entailment_vs_contradiction"] = "entailment",
         predictor: NLIPredictorProtocol | None = None,
+        local_files_only: bool | None = None,
+        models_dir: str | Path | None = None,
+        cache_dir: str | None = None,
     ) -> None:
         if hypotheses is not None and hypothesis is not None:
             raise ValueError("Pass either 'hypothesis' or 'hypotheses', not both")
@@ -191,12 +225,18 @@ class NLIDecisionScorer(BaseScorer):
         self.max_length = int(max_length)
         self.device = device
         self.score_mode = score_mode
+        self.local_files_only = local_files_only
+        self.models_dir = str(models_dir) if models_dir is not None else None
+        self.cache_dir = str(cache_dir) if cache_dir is not None else None
         self.predictor: NLIPredictorProtocol = predictor or HuggingFaceNLIPredictor(
             model_name=model_name,
             batch_size=batch_size,
             max_length=max_length,
             device=device,
             score_mode=score_mode,
+            local_files_only=local_files_only,
+            models_dir=models_dir,
+            cache_dir=cache_dir,
         )
 
     def _cache_key(self) -> str:

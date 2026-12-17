@@ -35,10 +35,13 @@
 
 ---
 
-## Блок C — Энкодеры, пресеты и регрессионный бенчмарк
+## Блок C — Закрытый контур, энкодеры, пресеты и регрессионный бенчмарк — **Выполнен**
 
-- [ ] **C1. Пресеты `code` и `hybrid_accurate`** (`config.yaml`)
-  - Добавить пресет с более сильным компактным энкодером для кода и URL (`intfloat/multilingual-e5-small` или `BAAI/bge-small-en-v1.5`, ~130 МБ на CPU) и `hybrid_accurate`, подключающий `NLIDecisionScorer` только к `thought`-шагам в паре с tool-скорерами.
+- [x] **C0. Работа в закрытом контуре и локальное хранение весов** (`src/trace_compressor/models.py`, `embeddings.py`, `nli.py`, `semantic.py`, `graph.py`, `pipeline.py`, `pyproject.toml`)
+  - Реализовано: резолвер локальных директорий `resolve_model_source` (`models_dir`, `TRACE_COMPRESSOR_MODELS_DIR`, прямой путь, `org--repo` / `org/repo` / `repo`), флаг `local_files_only=True` (`TRACE_COMPRESSOR_OFFLINE=1`, `HF_HUB_OFFLINE=1`), проброс через `from_config`/`from_dict` и CLI `trace-compressor-models download|list`.
 
-- [ ] **C2. Встроенный регрессионный бенчмарк и автотюнинг весов** (`benchmarks/`)
-  - Локальный воспроизводимый набор с метриками (`dup_rate`, `err_rate`, `missed_terminal_rate`, `thought/tool balance`, `latency`) на разделённых dev/test-сплитах и скрипт калибровки весов и порогов.
+- [x] **C1. Пресеты `code` и `hybrid_accurate`** (`config.yaml`)
+  - Добавлены пресет `code` (`intfloat/multilingual-e5-small` + tool/output скореры + `modality_aware_peaks`) и `hybrid_accurate` (`e5-small` + `NLIDecisionScorer` только для `thought` + tool-скореры).
+
+- [x] **C2. Встроенный оффлайн-бенчмарк и автотюнинг весов** (`benchmarks/`)
+  - Реализованы `benchmarks/dataset.py` (18 размеченных dev/test-трейсов RU+EN, code+browser + загрузчик JSONL), `benchmarks/evaluate.py` и `benchmarks/tune.py` (кэшированный подбор весов и порогов за < 1 s).

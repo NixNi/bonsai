@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
 
+from .models import resolve_model_source
+
 DEFAULT_EMBEDDING_MODEL = "cointegrated/rubert-tiny2"
 
-_MODEL_CACHE: dict[tuple[str, str | None], Any] = {}
+_MODEL_CACHE: dict[tuple[str, str | None, str | None, bool], Any] = {}
 
 
 def l2_normalize_rows(matrix: np.ndarray) -> np.ndarray:
@@ -49,12 +52,18 @@ class SentenceTransformerEmbedder:
         batch_size: int = 32,
         normalize_embeddings: bool = True,
         text_prefix: str = "",
+        local_files_only: bool | None = None,
+        models_dir: str | Path | None = None,
+        cache_folder: str | None = None,
     ) -> None:
         self.model_name = model_name
         self.device = device
         self.batch_size = batch_size
         self.normalize_embeddings = normalize_embeddings
         self.text_prefix = text_prefix
+        self.local_files_only = local_files_only
+        self.models_dir = str(models_dir) if models_dir is not None else None
+        self.cache_folder = str(cache_folder) if cache_folder is not None else None
 
     @property
     def cache_key(self) -> str:
@@ -65,11 +74,31 @@ class SentenceTransformerEmbedder:
         )
 
     def _get_model(self) -> Any:
-        key = (self.model_name, self.device)
+        resolved_source, offline = resolve_model_source(
+            self.model_name,
+            models_dir=self.models_dir,
+            local_files_only=self.local_files_only,
+        )
+        key = (resolved_source, self.device, self.cache_folder, offline)
         if key not in _MODEL_CACHE:
             from sentence_transformers import SentenceTransformer
 
-            _MODEL_CACHE[key] = SentenceTransformer(self.model_name, device=self.device)
+            try:
+                _MODEL_CACHE[key] = SentenceTransformer(
+                    resolved_source,
+                    device=self.device,
+                    cache_folder=self.cache_folder,
+                    local_files_only=offline,
+                )
+            except OSError as exc:
+                if offline:
+                    raise FileNotFoundError(
+                        f"Offline mode is active and embedding model {self.model_name!r} "
+                        f"(resolved: {resolved_source!r}) was not found locally. "
+                        "Download weights via 'trace-compressor-models download' and set "
+                        "models_dir / TRACE_COMPRESSOR_MODELS_DIR."
+                    ) from exc
+                raise
         return _MODEL_CACHE[key]
 
     def encode(self, texts: Sequence[str]) -> np.ndarray:

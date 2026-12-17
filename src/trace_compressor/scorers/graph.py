@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -40,6 +41,9 @@ class GraphCentralityScorer(BaseScorer):
         embedder: EmbedderProtocol | None = None,
         embedding_cache_key: str | None = None,
         backward_bias: float = 1.0,
+        local_files_only: bool | None = None,
+        models_dir: str | Path | None = None,
+        cache_folder: str | None = None,
     ) -> None:
         if not 0.0 < damping < 1.0:
             raise ValueError(f"damping must be in (0, 1), got {damping}")
@@ -57,12 +61,18 @@ class GraphCentralityScorer(BaseScorer):
         self.device = device
         self.batch_size = int(batch_size)
         self.text_prefix = text_prefix
+        self.local_files_only = local_files_only
+        self.models_dir = str(models_dir) if models_dir is not None else None
+        self.cache_folder = str(cache_folder) if cache_folder is not None else None
         self.embedder: EmbedderProtocol = embedder or SentenceTransformerEmbedder(
             model_name=model_name,
             device=device,
             batch_size=batch_size,
             normalize_embeddings=True,
             text_prefix=text_prefix,
+            local_files_only=local_files_only,
+            models_dir=models_dir,
+            cache_folder=cache_folder,
         )
         self._embedding_cache_key = embedding_cache_key
         self.backward_bias = float(backward_bias)

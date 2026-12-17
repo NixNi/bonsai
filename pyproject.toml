@@ -31,6 +31,9 @@ all = [
     "trace-compressor[nli,dev]",
 ]
 
+[project.scripts]
+trace-compressor-models = "trace_compressor.models:main"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/trace_compressor"]
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+import inspect
 import math
 from pathlib import Path
 import re
@@ -15,6 +16,7 @@ from scipy.signal import find_peaks
 from .context import TraceContext
 from .embeddings import l2_normalize_rows
 from .scorers import (
+    SCORER_REGISTRY,
     BaseScorer,
     GraphCentralityScorer,
     SemanticBoundaryScorer,
@@ -673,6 +675,9 @@ class TraceCompressor:
         cls,
         config_path: str | Path,
         preset: str | None = None,
+        *,
+        models_dir: str | Path | None = None,
+        local_files_only: bool | None = None,
     ) -> TraceCompressor:
         """Build a TraceCompressor from a YAML configuration file and optional preset."""
         path = Path(config_path)
@@ -682,13 +687,21 @@ class TraceCompressor:
             data = yaml.safe_load(fh)
         if not isinstance(data, dict):
             raise ValueError(f"Config file {path} must define a YAML mapping")
-        return cls.from_dict(data, preset=preset)
+        return cls.from_dict(
+            data,
+            preset=preset,
+            models_dir=models_dir,
+            local_files_only=local_files_only,
+        )
 
     @classmethod
     def from_dict(
         cls,
         config: dict[str, Any],
         preset: str | None = None,
+        *,
+        models_dir: str | Path | None = None,
+        local_files_only: bool | None = None,
     ) -> TraceCompressor:
         """Build a TraceCompressor from an in-memory configuration dictionary."""
         if "presets" in config:
@@ -712,6 +725,17 @@ class TraceCompressor:
         if not isinstance(section, dict):
             raise ValueError("Preset/config section must be a mapping")
 
+        effective_models_dir = (
+            models_dir
+            if models_dir is not None
+            else section.get("models_dir", config.get("models_dir"))
+        )
+        effective_offline = (
+            local_files_only
+            if local_files_only is not None
+            else section.get("local_files_only", config.get("local_files_only"))
+        )
+
         pipeline_cfg = dict(section.get("pipeline", {}))
         scorer_entries = section.get("scorers", [])
         if not isinstance(scorer_entries, list):
@@ -728,6 +752,25 @@ class TraceCompressor:
                 raise ValueError(f"Scorer entry missing valid 'name': {entry!r}")
             weight = float(entry.get("weight", 1.0))
             params = dict(entry.get("params") or {})
+
+            scorer_cls = SCORER_REGISTRY.get(name)
+            if scorer_cls is not None and (
+                effective_models_dir is not None or effective_offline is not None
+            ):
+                sig_params = inspect.signature(scorer_cls.__init__).parameters
+                if (
+                    effective_models_dir is not None
+                    and "models_dir" in sig_params
+                    and "models_dir" not in params
+                ):
+                    params["models_dir"] = effective_models_dir
+                if (
+                    effective_offline is not None
+                    and "local_files_only" in sig_params
+                    and "local_files_only" not in params
+                ):
+                    params["local_files_only"] = bool(effective_offline)
+
             built_scorers.append((create_scorer(name, params), weight))
 
         return cls(

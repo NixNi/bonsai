@@ -13,9 +13,10 @@
   - `StructuralShiftScorer` — бессловарное отслеживание перехода от длинных вопросительных/неопределенных шагов к коротким утвердительным фиксациям.
   - `PhaseTransitionScorer` — переходы между фазами работы агента (`explore` → `mutate` → `verify`).
   - `DataFlowScorer` — причинно-следственные связи по данным (`tool_output` → последующие `tool_args`).
+  - `OutputNoveltyScorer` — информационный прирост от `tool_output` (новые сущности и идентификаторы без обязательных исходящих вызовов).
   - `LoopAndPivotScorer` — схлопывание повторяющихся серий вызовов и фиксация разворотов после ошибок (`status == "error"`).
-- **Пресеты (`config.yaml`)**: `fast`, `accurate`, `tools_only`, `hybrid`.
-- **Pipeline (`pipeline.py`)**: `DecisionPipeline` (нормализация `minmax`/`zscore`, взвешенное суммирование, выбор локальных пиков через `scipy.signal.find_peaks`) и фасад `TraceCompressor`.
+- **Пресеты (`config.yaml`)**: `fast`, `accurate`, `tools_only`, `hybrid`, `code`, `hybrid_accurate`.
+- **Pipeline (`pipeline.py`)**: `DecisionPipeline` (нормализация `minmax`/`zscore`, взвешенное суммирование, выбор локальных пиков через `scipy.signal.find_peaks`, семантическая дедупликация с защитой `url`/`path`/`ref`, адаптивный бюджет) и фасад `TraceCompressor`.
 
 ## Установка
 
@@ -67,4 +68,38 @@ class CustomRSTNucleusScorer(BaseScorer):
 
     def score(self, ctx: TraceContext) -> np.ndarray:
         return np.zeros(ctx.num_steps, dtype=np.float64)
+```
+
+## Работа в закрытом контуре (Offline / Local Weights)
+
+Для сред без доступа к HuggingFace Hub веса можно заранее сохранить на диск в переносимом формате:
+
+```bash
+# 1. На машине с интернетом — скачать веса нужных пресетов в каталог ./local_models
+trace-compressor-models download --config config.yaml --output ./local_models --presets fast tools_only hybrid
+
+# Проверить наличие моделей локально
+trace-compressor-models list --config config.yaml --models-dir ./local_models
+```
+
+```python
+# 2. В закрытом контуре — загрузка строго с диска без сетевых запросов
+compressor = TraceCompressor.from_config(
+    "config.yaml",
+    preset="hybrid",
+    models_dir="./local_models",
+    local_files_only=True,
+)
+```
+
+Также поддерживаются переменные окружения `TRACE_COMPRESSOR_MODELS_DIR=./local_models` и `TRACE_COMPRESSOR_OFFLINE=1` (а также стандартный `HF_HUB_OFFLINE=1`).
+
+## Бенчмарк и калибровка весов (`benchmarks/`)
+
+```bash
+# Оценка пресетов на встроенном dev/test наборе (работает полностью оффлайн)
+python -m benchmarks.evaluate --config config.yaml --split all --offline
+
+# Быстрый локальный подбор весов и порогов на dev с проверкой на отложенном test
+python -m benchmarks.tune --config config.yaml --preset tools_only --trials 40 --seed 42 --offline
 ```

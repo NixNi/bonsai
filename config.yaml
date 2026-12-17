@@ -203,3 +203,150 @@ presets:
           pivot_weight: 1.0
           loop_exit_weight: 0.50
           passive_step_weight: 0.20
+
+  code:
+    pipeline:
+      peak_distance: 2
+      min_score: 0.55
+      prominence: 0.08
+      normalization: minmax
+      include_edges: true
+      kind_aware_weights: true
+      modality_aware_peaks: true
+      error_step_penalty: 0.35
+      dedup_similarity_threshold: 0.87
+      tool_dedup_similarity_threshold: 0.88
+      tool_dedup_min_arg_jaccard: 0.0
+      protect_distinct_tool_targets: true
+      min_peaks: 3
+      min_peak_score_floor: 0.22
+      max_ratio: 0.30
+    scorers:
+      - name: semantic_boundary
+        weight: 0.22
+        params:
+          model_name: intfloat/multilingual-e5-small
+          text_prefix: "passage: "
+          window_size: 2
+          use_depth_score: true
+          depth_weight: 0.60
+          final_step_novelty_weight: 0.85
+          device: cpu
+      - name: graph_centrality
+        weight: 0.13
+        params:
+          model_name: intfloat/multilingual-e5-small
+          text_prefix: "passage: "
+          similarity_threshold: 0.20
+          damping: 0.85
+          continuous: true
+          backward_bias: 1.10
+          device: cpu
+      - name: structural_shift
+        weight: 0.13
+        params:
+          window_size: 3
+          shift_weight: 0.60
+          specificity_weight: 0.35
+      - name: phase_transition
+        weight: 0.16
+        params:
+          entry_score: 0.25
+          passive_step_weight: 0.20
+          url_shift_score: 0.55
+          terminal_action_boost: 0.65
+      - name: data_flow
+        weight: 0.14
+        params:
+          min_token_len: 4
+          distance_decay: 0.95
+      - name: output_novelty
+        weight: 0.10
+        params:
+          min_token_len: 4
+          passive_step_weight: 0.20
+          error_output_weight: 0.25
+      - name: loop_and_pivot
+        weight: 0.12
+        params:
+          min_loop_len: 2
+          arg_change_threshold: 0.40
+          pivot_weight: 1.0
+          loop_exit_weight: 0.50
+          passive_step_weight: 0.20
+
+  hybrid_accurate:
+    pipeline:
+      peak_distance: 2
+      min_score: 0.65
+      prominence: 0.08
+      normalization: minmax
+      include_edges: true
+      kind_aware_weights: true
+      modality_aware_peaks: true
+      error_step_penalty: 0.35
+      dedup_similarity_threshold: 0.86
+      tool_dedup_similarity_threshold: 0.87
+      tool_dedup_min_arg_jaccard: 0.0
+      protect_distinct_tool_targets: true
+      min_peaks: 3
+      min_peak_score_floor: 0.30
+      max_ratio: 0.28
+    scorers:
+      - name: semantic_boundary
+        weight: 0.18
+        params:
+          model_name: intfloat/multilingual-e5-small
+          text_prefix: "passage: "
+          window_size: 2
+          use_depth_score: true
+          depth_weight: 0.60
+          final_step_novelty_weight: 0.85
+      - name: graph_centrality
+        weight: 0.10
+        params:
+          model_name: intfloat/multilingual-e5-small
+          text_prefix: "passage: "
+          similarity_threshold: 0.20
+          damping: 0.85
+          continuous: true
+          backward_bias: 1.15
+      - name: nli_decision
+        weight: 0.18
+        params:
+          model_name: MoritzLaurer/mDeBERTa-v3-base-mnli-xnli
+          hypothesis: "This statement makes a decision, draws a conclusion, or changes direction."
+          score_mode: entailment
+          batch_size: 16
+      - name: structural_shift
+        weight: 0.10
+        params:
+          window_size: 3
+          shift_weight: 0.60
+          specificity_weight: 0.35
+      - name: phase_transition
+        weight: 0.13
+        params:
+          entry_score: 0.25
+          passive_step_weight: 0.20
+          url_shift_score: 0.55
+          terminal_action_boost: 0.65
+      - name: data_flow
+        weight: 0.11
+        params:
+          min_token_len: 4
+          distance_decay: 0.95
+      - name: output_novelty
+        weight: 0.09
+        params:
+          min_token_len: 4
+          passive_step_weight: 0.20
+          error_output_weight: 0.25
+      - name: loop_and_pivot
+        weight: 0.11
+        params:
+          min_loop_len: 2
+          arg_change_threshold: 0.40
+          pivot_weight: 1.0
+          loop_exit_weight: 0.50
+          passive_step_weight: 0.20
