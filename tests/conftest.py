@@ -30,13 +30,22 @@ class MockEmbedder:
         for idx, text in enumerate(self.last_texts):
             low = text.lower()
             if "[topic_a]" in low:
-                vec = np.array([1.0, 0.05 * (idx % 3), 0.0, 0.0], dtype=np.float32)
+                vec = np.array(
+                    [1.0, 0.05 * (idx % 3), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                    dtype=np.float32,
+                )
             elif "[topic_b]" in low:
-                vec = np.array([0.0, 1.0, 0.05 * (idx % 3), 0.0], dtype=np.float32)
+                vec = np.array(
+                    [0.0, 1.0, 0.05 * (idx % 3), 0.0, 0.0, 0.0, 0.0, 0.0],
+                    dtype=np.float32,
+                )
             elif "[topic_c]" in low:
-                vec = np.array([0.0, 0.0, 1.0, 0.05 * (idx % 3)], dtype=np.float32)
+                vec = np.array(
+                    [0.0, 0.0, 1.0, 0.05 * (idx % 3), 0.0, 0.0, 0.0, 0.0],
+                    dtype=np.float32,
+                )
             elif "[hub]" in low:
-                vec = np.array([0.7, 0.7, 0.7, 0.1], dtype=np.float32)
+                vec = np.array([0.7, 0.7, 0.7, 0.1, 0.0, 0.0, 0.0, 0.0], dtype=np.float32)
             else:
                 # Deterministic pseudo-semantic vector based on character trigram hashes
                 vec = np.zeros(8, dtype=np.float32)

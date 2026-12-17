@@ -11,6 +11,10 @@
   - `GraphCentralityScorer` — LexRank/TextRank центральность на графе косинусного сходства (переиспользует кэш эмбеддингов).
   - `NLIDecisionScorer` — опциональная zero-shot NLI оценка (`MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`).
   - `StructuralShiftScorer` — бессловарное отслеживание перехода от длинных вопросительных/неопределенных шагов к коротким утвердительным фиксациям.
+  - `PhaseTransitionScorer` — переходы между фазами работы агента (`explore` → `mutate` → `verify`).
+  - `DataFlowScorer` — причинно-следственные связи по данным (`tool_output` → последующие `tool_args`).
+  - `LoopAndPivotScorer` — схлопывание повторяющихся серий вызовов и фиксация разворотов после ошибок (`status == "error"`).
+- **Пресеты (`config.yaml`)**: `fast`, `accurate`, `tools_only`, `hybrid`.
 - **Pipeline (`pipeline.py`)**: `DecisionPipeline` (нормализация `minmax`/`zscore`, взвешенное суммирование, выбор локальных пиков через `scipy.signal.find_peaks`) и фасад `TraceCompressor`.
 
 ## Установка

@@ -95,7 +95,7 @@ class SemanticBoundaryScorer(BaseScorer):
 
         raw_embeddings = ctx.get_or_compute(
             self.embedding_cache_key,
-            lambda: self.embedder.encode(ctx.texts),
+            lambda: self.embedder.encode(ctx.semantic_texts),
         )
         embeddings = l2_normalize_rows(raw_embeddings)
         if embeddings.shape[0] != n:

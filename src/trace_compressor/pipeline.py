@@ -325,7 +325,11 @@ class TraceCompressor:
 
         doc = self._coerce_document(source)
         n = len(doc)
-        total_chars = sum(len(step.text) for step in doc.steps)
+        display_texts = [
+            step.text if step.text.strip() else step.as_semantic_text()
+            for step in doc.steps
+        ]
+        total_chars = sum(len(text) for text in display_texts)
 
         if n == 0:
             empty_breakdown = {
@@ -369,11 +373,14 @@ class TraceCompressor:
             decision_points.append(
                 DecisionPoint(
                     step_index=idx,
-                    text=step.text,
+                    text=display_texts[idx],
                     score=float(combined_scores[idx]),
                     module_scores=module_scores,
                     id=step.id,
                     metadata=dict(step.metadata) if step.metadata is not None else None,
+                    kind=step.kind,
+                    tool_name=step.tool_name,
+                    status=step.status,
                 )
             )
 

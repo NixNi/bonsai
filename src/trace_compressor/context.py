@@ -24,8 +24,13 @@ class TraceContext:
 
     @property
     def texts(self) -> list[str]:
-        """Return step texts from the underlying TraceDocument."""
+        """Return raw step texts from the underlying TraceDocument."""
         return self.document.texts
+
+    @property
+    def semantic_texts(self) -> list[str]:
+        """Return semantic step texts (supporting tool-use steps)."""
+        return self.document.semantic_texts
 
     @property
     def num_steps(self) -> int:

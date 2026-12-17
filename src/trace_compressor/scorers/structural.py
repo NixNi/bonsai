@@ -88,36 +88,47 @@ class StructuralShiftScorer(BaseScorer):
         self.shift_weight = float(shift_weight)
 
     def score(self, ctx: TraceContext) -> np.ndarray:
-        """Compute structural shift scores for all steps in ``ctx``."""
+        """Compute structural shift scores for ``thought`` steps; ``0.0`` for tool steps."""
         n = ctx.num_steps
         if n == 0:
             return np.empty(0, dtype=np.float64)
 
+        thought_indices = [
+            i
+            for i, step in enumerate(ctx.steps)
+            if step.kind == "thought" and step.text.strip()
+        ]
+        if not thought_indices:
+            return np.zeros(n, dtype=np.float64)
+
+        thought_texts = [ctx.steps[i].text for i in thought_indices]
         features: list[_StepStructuralFeatures] = ctx.get_or_compute(
-            "structural_features",
-            lambda: _extract_structural_features(ctx.texts),
+            "structural_features::thoughts",
+            lambda: _extract_structural_features(thought_texts),
         )
-        if n == 1:
-            return np.array([features[0].assertion], dtype=np.float64)
+
+        scores = np.zeros(n, dtype=np.float64)
+        if len(thought_indices) == 1:
+            scores[thought_indices[0]] = features[0].assertion
+            return scores
 
         assertions = np.array([f.assertion for f in features], dtype=np.float64)
         lengths = np.array([float(f.token_count) for f in features], dtype=np.float64)
 
-        scores = np.zeros(n, dtype=np.float64)
-        scores[0] = (1.0 - self.shift_weight) * assertions[0]
-        for i in range(1, n):
-            start = max(0, i - self.window_size)
-            mean_assertion_prev = float(np.mean(assertions[start:i]))
-            mean_len_prev = float(np.mean(lengths[start:i]))
+        scores[thought_indices[0]] = (1.0 - self.shift_weight) * assertions[0]
+        for k in range(1, len(thought_indices)):
+            start = max(0, k - self.window_size)
+            mean_assertion_prev = float(np.mean(assertions[start:k]))
+            mean_len_prev = float(np.mean(lengths[start:k]))
 
-            assertion_jump = max(0.0, float(assertions[i]) - mean_assertion_prev)
+            assertion_jump = max(0.0, float(assertions[k]) - mean_assertion_prev)
             conciseness = float(
-                np.clip((mean_len_prev - lengths[i]) / (mean_len_prev + 1.0), 0.0, 1.0)
+                np.clip((mean_len_prev - lengths[k]) / (mean_len_prev + 1.0), 0.0, 1.0)
             )
             shift = 0.6 * assertion_jump + 0.4 * conciseness
-            scores[i] = (
+            scores[thought_indices[k]] = (
                 self.shift_weight * shift
-                + (1.0 - self.shift_weight) * float(assertions[i])
+                + (1.0 - self.shift_weight) * float(assertions[k])
             )
 
         return scores

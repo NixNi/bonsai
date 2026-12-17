@@ -67,3 +67,82 @@ presets:
         params:
           window_size: 3
           shift_weight: 0.60
+
+  tools_only:
+    pipeline:
+      peak_distance: 2
+      min_score: 0.40
+      prominence: 0.05
+      normalization: minmax
+      include_edges: true
+    scorers:
+      - name: phase_transition
+        weight: 0.30
+        params:
+          entry_score: 0.40
+      - name: data_flow
+        weight: 0.25
+        params:
+          min_token_len: 4
+          distance_decay: 0.95
+      - name: loop_and_pivot
+        weight: 0.25
+        params:
+          min_loop_len: 2
+          arg_change_threshold: 0.40
+          pivot_weight: 1.0
+          loop_exit_weight: 0.75
+      - name: semantic_boundary
+        weight: 0.20
+        params:
+          model_name: cointegrated/rubert-tiny2
+          window_size: 2
+          use_depth_score: true
+          depth_weight: 0.60
+          device: cpu
+
+  hybrid:
+    pipeline:
+      peak_distance: 2
+      min_score: 0.36
+      prominence: 0.05
+      normalization: minmax
+      include_edges: true
+    scorers:
+      - name: semantic_boundary
+        weight: 0.25
+        params:
+          model_name: cointegrated/rubert-tiny2
+          window_size: 2
+          use_depth_score: true
+          depth_weight: 0.60
+          device: cpu
+      - name: graph_centrality
+        weight: 0.15
+        params:
+          model_name: cointegrated/rubert-tiny2
+          similarity_threshold: 0.20
+          damping: 0.85
+          continuous: true
+          device: cpu
+      - name: structural_shift
+        weight: 0.15
+        params:
+          window_size: 3
+          shift_weight: 0.60
+      - name: phase_transition
+        weight: 0.15
+        params:
+          entry_score: 0.40
+      - name: data_flow
+        weight: 0.15
+        params:
+          min_token_len: 4
+          distance_decay: 0.95
+      - name: loop_and_pivot
+        weight: 0.15
+        params:
+          min_loop_len: 2
+          arg_change_threshold: 0.40
+          pivot_weight: 1.0
+          loop_exit_weight: 0.75

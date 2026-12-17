@@ -203,21 +203,33 @@ class NLIDecisionScorer(BaseScorer):
         return f"{self.predictor.cache_key}::hyps={hyp_sig}"
 
     def score(self, ctx: TraceContext) -> np.ndarray:
-        """Compute zero-shot entailment scores in [0, 1] for all steps."""
+        """Compute zero-shot entailment scores in [0, 1] for ``thought`` steps."""
         n = ctx.num_steps
         if n == 0:
             return np.empty(0, dtype=np.float64)
 
+        thought_indices = [
+            i
+            for i, step in enumerate(ctx.steps)
+            if step.kind == "thought" and step.text.strip()
+        ]
+        if not thought_indices:
+            return np.zeros(n, dtype=np.float64)
+
+        thought_texts = [ctx.steps[i].text for i in thought_indices]
         scores = ctx.get_or_compute(
             self._cache_key(),
-            lambda: self.predictor.entailment_scores(ctx.texts, self.hypotheses),
+            lambda: self.predictor.entailment_scores(thought_texts, self.hypotheses),
         )
         arr = np.asarray(scores, dtype=np.float64)
-        if arr.shape != (n,):
+        if arr.shape != (len(thought_indices),):
             raise ValueError(
-                f"NLI predictor returned shape {arr.shape}, expected ({n},)"
+                f"NLI predictor returned shape {arr.shape}, expected ({len(thought_indices)},)"
             )
-        return np.clip(arr, 0.0, 1.0)
+
+        out = np.zeros(n, dtype=np.float64)
+        out[thought_indices] = np.clip(arr, 0.0, 1.0)
+        return out
 
     @classmethod
     def from_config(cls, params: dict[str, Any] | None = None) -> NLIDecisionScorer:

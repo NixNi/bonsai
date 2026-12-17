@@ -1,0 +1,232 @@
+"""Unit tests for Phase 2 tool-use contracts, new scorers, and adapted text scorers."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from trace_compressor import (
+    DataFlowScorer,
+    GraphCentralityScorer,
+    LoopAndPivotScorer,
+    NLIDecisionScorer,
+    PhaseTransitionScorer,
+    SemanticBoundaryScorer,
+    StructuralShiftScorer,
+    TraceContext,
+    TraceDocument,
+    TraceStep,
+)
+
+from .conftest import MockEmbedder, MockNLIPredictor
+
+
+def test_trace_step_tool_fields_and_semantic_text() -> None:
+    thought = TraceStep(text="Thinking through options.")
+    assert thought.kind == "thought"
+    assert thought.as_semantic_text() == "Thinking through options."
+
+    tool_step = TraceStep(
+        kind="tool_call",
+        tool_name="read_file",
+        tool_args={"path": "src/auth/jwt.py", "limit": 50},
+        tool_output="def verify_token(): ...",
+        status="ok",
+    )
+    assert tool_step.text == ""
+    sem_text = tool_step.as_semantic_text()
+    assert "read_file" in sem_text
+    assert "path=src/auth/jwt.py" in sem_text
+    assert "limit=50" in sem_text
+
+    err_result = TraceStep(
+        kind="tool_result",
+        tool_name="run_tests",
+        tool_output="AssertionError in test_login",
+        status="error",
+    )
+    err_sem = err_result.as_semantic_text()
+    assert "run_tests" in err_sem
+    assert "[error]" in err_sem
+    assert "AssertionError" in err_sem
+
+    # Empty-text tool steps must NOT be dropped by TraceDocument.from_steps
+    doc = TraceDocument.from_steps([thought, tool_step, "   ", err_result])
+    assert len(doc) == 3
+    assert doc.semantic_texts[1] == sem_text
+
+
+def test_trace_step_validation_for_kind_and_status() -> None:
+    with pytest.raises(ValueError):
+        TraceStep(kind="unknown")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        TraceStep(kind="tool_call", tool_name="ls", status="pending")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        TraceStep(kind="tool_call", tool_args=["not_a_dict"])  # type: ignore[arg-type]
+
+
+def test_phase_transition_scorer() -> None:
+    steps = [
+        TraceStep(kind="thought", text="Let's start exploring."),
+        TraceStep(kind="tool_call", tool_name="list_files"),
+        TraceStep(kind="tool_call", tool_name="grep_code"),
+        TraceStep(kind="tool_call", tool_name="read_file"),
+        TraceStep(kind="tool_call", tool_name="edit_file"),
+        TraceStep(kind="tool_call", tool_name="write_file"),
+        TraceStep(kind="tool_call", tool_name="run_pytest"),
+        TraceStep(kind="tool_call", tool_name="custom_widget"),
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scorer = PhaseTransitionScorer(phase_mapping={"custom_widget": "verify"})
+    scores = scorer.score(ctx)
+
+    assert scores[0] == 0.0  # thought step -> 0
+    assert scores[1] == pytest.approx(0.4)  # first tool step
+    assert scores[2] == 0.0  # explore -> explore
+    assert scores[3] == 0.0  # explore -> explore
+    assert scores[4] == pytest.approx(1.0)  # explore -> mutate
+    assert scores[5] == 0.0  # mutate -> mutate
+    assert scores[6] == pytest.approx(0.9)  # mutate -> verify
+    assert scores[7] == 0.0  # custom_widget mapped to verify -> no transition
+
+
+def test_data_flow_scorer_links_outputs_to_downstream_args() -> None:
+    steps = [
+        TraceStep(
+            kind="tool_call",
+            tool_name="grep_code",
+            tool_args={"query": "missing_symbol"},
+            tool_output="No matches found in legacy/unused.py",
+        ),
+        TraceStep(
+            kind="tool_call",
+            tool_name="grep_code",
+            tool_args={"query": "verify_token"},
+            tool_output="src/auth/jwt.py:42 def verify_token(token)",
+        ),
+        TraceStep(
+            kind="tool_call",
+            tool_name="read_file",
+            tool_args={"path": "src/auth/jwt.py"},
+            tool_output="token_expiry_check_v2",
+        ),
+        TraceStep(
+            kind="tool_call",
+            tool_name="edit_file",
+            tool_args={"path": "src/auth/jwt.py", "target": "token_expiry_check_v2"},
+            tool_output="updated",
+        ),
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scorer = DataFlowScorer()
+    scores = scorer.score(ctx)
+
+    assert scores[0] == 0.0  # dead-end output
+    assert scores[1] > 0.0  # jwt.py used in steps 2 and 3
+    assert scores[2] > 0.0  # token_expiry_check_v2 used in step 3
+    assert scores[3] == 0.0  # last step has no downstream consumers
+    assert scores[1] > scores[0]
+
+
+def test_loop_and_pivot_scorer_collapses_loops_and_flags_pivots() -> None:
+    steps = [
+        TraceStep(kind="tool_call", tool_name="grep", tool_args={"q": "foo"}),
+        TraceStep(kind="tool_call", tool_name="grep", tool_args={"q": "bar"}),
+        TraceStep(kind="tool_call", tool_name="grep", tool_args={"q": "baz"}),
+        TraceStep(
+            kind="tool_call",
+            tool_name="run_pytest",
+            tool_args={"target": "tests/test_auth.py"},
+            status="error",
+        ),
+        TraceStep(
+            kind="tool_call",
+            tool_name="edit_file",
+            tool_args={"path": "src/auth.py"},
+            status="ok",
+        ),
+        TraceStep(
+            kind="tool_call",
+            tool_name="edit_file",
+            tool_args={"path": "src/auth.py"},
+            status="error",
+        ),
+        TraceStep(
+            kind="tool_call",
+            tool_name="edit_file",
+            tool_args={"path": "src/other.py", "mode": "full_rewrite"},
+            status="ok",
+        ),
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scorer = LoopAndPivotScorer()
+    scores = scorer.score(ctx)
+
+    # Loop steps 0 & 1 suppressed; loop exit step 2 elevated
+    assert scores[0] == 0.0
+    assert scores[1] == 0.0
+    assert scores[2] == pytest.approx(0.75)
+
+    # Error at step 3 -> tool switch at step 4 gets full pivot_weight (1.0)
+    assert scores[3] == 0.0
+    assert scores[4] == pytest.approx(1.0)
+
+    # Error at step 5 -> substantial arg change with same tool at step 6 gets pivot score
+    assert scores[6] > 0.7
+
+
+def test_adapted_text_scorers_on_tool_and_hybrid_traces(
+    mock_embedder: MockEmbedder,
+    mock_nli_predictor: MockNLIPredictor,
+) -> None:
+    hybrid_steps = [
+        TraceStep(
+            kind="tool_call",
+            tool_name="search_docs",
+            tool_args={"q": "[topic_a] auth"},
+        ),
+        TraceStep(
+            kind="thought",
+            text="Wait, maybe we should inspect the database logs instead...?",
+        ),
+        TraceStep(
+            kind="tool_call",
+            tool_name="edit_file",
+            tool_args={"path": "[topic_b] db.py"},
+        ),
+        TraceStep(kind="thought", text="[DECISION] Switch to connection pooling."),
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(hybrid_steps))
+
+    sem = SemanticBoundaryScorer(embedder=mock_embedder)
+    graph = GraphCentralityScorer(embedder=mock_embedder)
+    struct = StructuralShiftScorer()
+    nli = NLIDecisionScorer(predictor=mock_nli_predictor)
+
+    sem_scores = sem.score(ctx)
+    graph_scores = graph.score(ctx)
+    struct_scores = struct.score(ctx)
+    nli_scores = nli.score(ctx)
+
+    assert sem_scores.shape == (4,)
+    assert graph_scores.shape == (4,)
+    assert mock_embedder.call_count == 1  # shared cache via semantic_texts
+
+    # Tool steps (0 and 2) must get exactly 0.0 from StructuralShift and NLI
+    assert struct_scores[0] == 0.0
+    assert struct_scores[2] == 0.0
+    assert struct_scores[3] > struct_scores[1]
+
+    assert nli_scores[0] == 0.0
+    assert nli_scores[2] == 0.0
+    assert nli_scores[3] == pytest.approx(0.92)
+    assert mock_nli_predictor.call_count == 1
+
+    # Pure tool-only trace must NOT even invoke NLI predictor
+    pure_tool_ctx = TraceContext(
+        TraceDocument.from_steps([hybrid_steps[0], hybrid_steps[2]])
+    )
+    mock_nli_predictor.call_count = 0
+    assert np.all(nli.score(pure_tool_ctx) == 0.0)
+    assert np.all(struct.score(pure_tool_ctx) == 0.0)
+    assert mock_nli_predictor.call_count == 0

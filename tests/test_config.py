@@ -9,8 +9,11 @@ import pytest
 
 from trace_compressor import (
     BaseScorer,
+    DataFlowScorer,
     GraphCentralityScorer,
+    LoopAndPivotScorer,
     NLIDecisionScorer,
+    PhaseTransitionScorer,
     SemanticBoundaryScorer,
     StructuralShiftScorer,
     TraceCompressor,
@@ -44,6 +47,30 @@ def test_from_config_fast_and_accurate_presets() -> None:
     nli = accurate.get_scorer("nli_decision")
     assert isinstance(nli, NLIDecisionScorer)
     assert nli.model_name == "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
+
+
+def test_from_config_tools_only_and_hybrid_presets() -> None:
+    tools_only = TraceCompressor.from_config(REPO_CONFIG, preset="tools_only")
+    assert tools_only.scorer_names == [
+        "phase_transition",
+        "data_flow",
+        "loop_and_pivot",
+        "semantic_boundary",
+    ]
+    assert isinstance(tools_only.get_scorer("phase_transition"), PhaseTransitionScorer)
+    assert isinstance(tools_only.get_scorer("data_flow"), DataFlowScorer)
+    assert isinstance(tools_only.get_scorer("loop_and_pivot"), LoopAndPivotScorer)
+    assert isinstance(tools_only.get_scorer("semantic_boundary"), SemanticBoundaryScorer)
+
+    hybrid = TraceCompressor.from_config(REPO_CONFIG, preset="hybrid")
+    assert hybrid.scorer_names == [
+        "semantic_boundary",
+        "graph_centrality",
+        "structural_shift",
+        "phase_transition",
+        "data_flow",
+        "loop_and_pivot",
+    ]
 
 
 def test_custom_registered_scorer_via_config_dict() -> None:

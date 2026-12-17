@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bonsai (trace-compressor) — Презентация архитектуры и результатов</title>
+  <style>
+    :root {
+      --bg: #070d1a;
+      --bg-grad: radial-gradient(circle at 15% 15%, #162447 0%, #070d1a 55%);
+      --card: rgba(20, 30, 52, 0.88);
+      --card-solid: #141e34;
+      --card-alt: #0d1527;
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --sky: #38bdf8;
+      --emerald: #34d399;
+      --amber: #f59e0b;
+      --violet: #a78bfa;
+      --rose: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      overflow: hidden;
+    }
+    .deck-shell {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      background: var(--bg-grad);
+      display: flex;
+      flex-direction: column;
+    }
+    .progress-track {
+      height: 3px;
+      width: 100%;
+      background: rgba(148, 163, 184, 0.14);
+      flex-shrink: 0;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--sky), var(--emerald), var(--amber));
+      transition: width 0.28s ease;
+      width: 12.5%;
+    }
+    .stage {
+      position: relative;
+      flex: 1;
+      overflow: hidden;
+    }
+    section.slide {
+      position: absolute;
+      inset: 0;
+      padding: 28px 48px 22px;
+      overflow-y: auto;
+      opacity: 0;
+      transform: translateX(28px);
+      pointer-events: none;
+      transition: opacity 0.26s ease, transform 0.26s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    section.slide.active {
+      opacity: 1;
+      transform: translateX(0);
+      pointer-events: auto;
+    }
+    section.slide.prev {
+      opacity: 0;
+      transform: translateX(-28px);
+    }
+    .slide-inner {
+      max-width: 1320px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-height: 100%;
+    }
+    .kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--sky);
+    }
+    h1.hero-title {
+      font-size: clamp(32px, 4.4vw, 54px);
+      line-height: 1.08;
+      margin: 0;
+      letter-spacing: -0.03em;
+      background: linear-gradient(120deg, #f8fafc 30%, #38bdf8 75%, #34d399 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    h2.slide-title {
+      font-size: clamp(22px, 2.5vw, 32px);
+      margin: 0;
+      letter-spacing: -0.02em;
+      color: #f8fafc;
+    }
+    .lead {
+      margin: 0;
+      font-size: 16px;
+      color: var(--muted);
+      max-width: 900px;
+      line-height: 1.55;
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: var(--mono);
+      background: var(--card-alt);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .pill.sky { color: var(--sky); border-color: rgba(56, 189, 248, 0.4); }
+    .pill.emerald { color: var(--emerald); border-color: rgba(52, 211, 153, 0.4); }
+    .pill.amber {
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.5);
+      background: rgba(245, 158, 11, 0.14);
+    }
+    .pill.violet { color: var(--violet); border-color: rgba(167, 139, 250, 0.45); }
+    .pill.rose {
+      color: var(--rose);
+      border-color: rgba(251, 113, 133, 0.45);
+      background: rgba(251, 113, 133, 0.12);
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .grid-case {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1020px) {
+      section.slide { padding: 18px 18px 16px; }
+      .grid-4, .grid-3, .grid-2, .grid-case { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      backdrop-filter: blur(8px);
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      color: #f8fafc;
+    }
+    .kpi-num {
+      font-size: 30px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #f8fafc;
+      margin: 4px 0;
+    }
+    .muted { color: var(--muted); font-size: 13px; }
+    .step-scroll {
+      max-height: 360px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-right: 4px;
+    }
+    .step-row {
+      background: var(--card-alt);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 11px;
+      font-size: 13px;
+    }
+    .step-row.is-peak {
+      background: rgba(245, 158, 11, 0.1);
+      border-color: rgba(245, 158, 11, 0.45);
+      border-left: 4px solid var(--amber);
+    }
+    .step-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 4px;
+      flex-wrap: wrap;
+    }
+    .dp-row {
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 9px;
+      font-size: 13px;
+    }
+    .chart-svg { width: 100%; height: 210px; display: block; }
+    .arch-svg { width: 100%; max-height: 230px; display: block; }
+    pre.code {
+      margin: 0;
+      padding: 12px;
+      border-radius: 10px;
+      background: #060b16;
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.48;
+      color: #cbd5e1;
+      overflow-x: auto;
+      max-height: 310px;
+      white-space: pre-wrap;
+    }
+    table.tbl {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    table.tbl th, table.tbl td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    table.tbl th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    .controls-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+    }
+    .ctrl label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .ctrl label span { color: #f8fafc; font-family: var(--mono); font-weight: 600; }
+    .ctrl input[type="range"] { width: 100%; accent-color: var(--sky); cursor: pointer; }
+    .btn {
+      background: var(--card-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover, .btn.active {
+      border-color: var(--sky);
+      color: var(--sky);
+      background: rgba(56, 189, 248, 0.12);
+    }
+    footer.dock {
+      height: 54px;
+      padding: 0 24px;
+      border-top: 1px solid var(--border);
+      background: rgba(7, 13, 26, 0.92);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .dots {
+      display: flex;
+      gap: 7px;
+      align-items: center;
+    }
+    .dot-btn {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      border: none;
+      padding: 0;
+      background: rgba(148, 163, 184, 0.35);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .dot-btn.active {
+      width: 26px;
+      background: var(--sky);
+    }
+    .overview-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(7, 13, 26, 0.94);
+      z-index: 50;
+      padding: 36px;
+      overflow-y: auto;
+      display: none;
+    }
+    .overview-modal.open { display: block; }
+    .overview-grid {
+      max-width: 1240px;
+      margin: 20px auto 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    .ov-card {
+      background: var(--card-solid);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      cursor: pointer;
+      text-align: left;
+      color: var(--text);
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+    .ov-card:hover { border-color: var(--sky); transform: translateY(-2px); }
+    .ov-card.current { border-color: var(--amber); }
+  </style>
+</head>
+<body>
+  <div class="deck-shell">
+    <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+
+    <main class="stage" id="stage">
+      <!-- SLIDE 1: HERO -->
+      <section class="slide active" data-title="Bonsai — Обзор">
+        <div class="slide-inner" style="justify-content:center">
+          <div class="kicker">Bonsai • trace-compressor v0.1.0</div>
+          <h1 class="hero-title">
+            Сжатие трейсов рассуждений<br />и действий LLM-агентов в Decision Points
+          </h1>
+          <p class="lead">
+            Локальная модульная Python-библиотека, которая сворачивает длинные цепочки мыслей
+            (Chain-of-Thought), чистые вызовы инструментов (tool-use) и гибридные агентские
+            логи в компактные точки принятия решений — без больших LLM и без жестких словарей.
+          </p>
+          <div class="pill-row">
+            <span class="pill sky">Zero LLM API calls</span>
+            <span class="pill emerald">CPU-first • 5–10 ms / trace</span>
+            <span class="pill amber">Text CoT + Tool-Use + Hybrid</span>
+            <span class="pill violet">7 плагинных скореров</span>
+          </div>
+          <div class="grid-4" id="hero-kpis" style="margin-top:12px"></div>
+          <div class="muted" style="margin-top:8px">
+            Навигация: стрелки <code>←</code> / <code>→</code>, <code>Пробел</code>,
+            клавиши <code>1–8</code> или <code>O</code> (обзор всех слайдов).
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 2: PROBLEM & ARCHITECTURE -->
+      <section class="slide" data-title="Проблема и архитектура">
+        <div class="slide-inner">
+          <div class="kicker">02 • Архитектура</div>
+          <h2 class="slide-title">От длинного лога к плагинному ансамблю</h2>
+          <div class="grid-3">
+            <div class="card">
+              <h3>Проблема</h3>
+              <p class="muted">
+                Рассуждения и агентские сессии легко разрастаются до десятков шагов: гипотезы,
+                тупиковые поиски, повторы и промежуточные проверки скрывают ключевые решения.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Ограничения</h3>
+              <p class="muted">
+                Вызывать вторую большую LLM дорого и медленно; привязка к регуляркам и словарям
+                ломается на смене языка (RU/EN) и формата агента.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Решение Bonsai</h3>
+              <p class="muted">
+                Взвешенный ансамбль скореров поверх единого кэша
+                <code>TraceContext</code> + нормализация и поиск локальных пиков через
+                <code>scipy.signal.find_peaks</code>.
+              </p>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Конвейер обработки данных</h3>
+            <svg class="arch-svg" viewBox="0 0 1120 190">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5"
+                  markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+                </marker>
+              </defs>
+              <rect x="12" y="34" width="185" height="118" rx="12"
+                fill="#0d1527" stroke="#38bdf8" stroke-width="1.5" />
+              <text x="104" y="64" text-anchor="middle" fill="#f8fafc"
+                font-size="14" font-weight="700">1. Вход (Source)</text>
+              <text x="104" y="88" text-anchor="middle" fill="#94a3b8"
+                font-size="12">str / list[str]</text>
+              <text x="104" y="108" text-anchor="middle" fill="#94a3b8"
+                font-size="12">TraceDocument</text>
+              <text x="104" y="128" text-anchor="middle" fill="#38bdf8"
+                font-size="11">thought + tool_call</text>
+
+              <line x1="197" y1="93" x2="245" y2="93" stroke="#38bdf8"
+                stroke-width="2" marker-end="url(#arr)" />
+
+              <rect x="247" y="34" width="195" height="118" rx="12"
+                fill="#0d1527" stroke="#34d399" stroke-width="1.5" />
+              <text x="344" y="64" text-anchor="middle" fill="#f8fafc"
+                font-size="14" font-weight="700">2. TraceContext</text>
+              <text x="344" y="88" text-anchor="middle" fill="#94a3b8"
+                font-size="12">get_or_compute()</text>
+              <text x="344" y="108" text-anchor="middle" fill="#94a3b8"
+                font-size="12">rubert-tiny2 (1x)</text>
+              <text x="344" y="128" text-anchor="middle" fill="#34d399"
+                font-size="11">фазы &amp; токены данных</text>
+
+              <line x1="442" y1="93" x2="490" y2="93" stroke="#38bdf8"
+                stroke-width="2" marker-end="url(#arr)" />
+
+              <rect x="492" y="16" width="225" height="154" rx="12"
+                fill="#0d1527" stroke="#a78bfa" stroke-width="1.5" />
+              <text x="604" y="42" text-anchor="middle" fill="#f8fafc"
+                font-size="14" font-weight="700">3. BaseScorer Plugins</text>
+              <text x="604" y="66" text-anchor="middle" fill="#38bdf8"
+                font-size="12">Semantic • Graph</text>
+              <text x="604" y="86" text-anchor="middle" fill="#38bdf8"
+                font-size="12">Structural • NLI</text>
+              <line x1="518" y1="98" x2="690" y2="98"
+                stroke="#334155" stroke-dasharray="4 3" />
+              <text x="604" y="118" text-anchor="middle" fill="#34d399"
+                font-size="12">PhaseTransition</text>
+              <text x="604" y="138" text-anchor="middle" fill="#34d399"
+                font-size="12">DataFlow • LoopAndPivot</text>
+              <text x="604" y="158" text-anchor="middle" fill="#94a3b8"
+                font-size="11">-&gt; 1D score[0..N-1]</text>
+
+              <line x1="717" y1="93" x2="765" y2="93" stroke="#38bdf8"
+                stroke-width="2" marker-end="url(#arr)" />
+
+              <rect x="767" y="34" width="160" height="118" rx="12"
+                fill="#0d1527" stroke="#f59e0b" stroke-width="1.5" />
+              <text x="847" y="64" text-anchor="middle" fill="#f8fafc"
+                font-size="14" font-weight="700">4. Pipeline</text>
+              <text x="847" y="88" text-anchor="middle" fill="#94a3b8"
+                font-size="12">MinMax / Z-score</text>
+              <text x="847" y="108" text-anchor="middle" fill="#94a3b8"
+                font-size="12">Weighted Sum</text>
+              <text x="847" y="128" text-anchor="middle" fill="#fcd34d"
+                font-size="11">find_peaks(d, h, p)</text>
+
+              <line x1="927" y1="93" x2="967" y2="93" stroke="#38bdf8"
+                stroke-width="2" marker-end="url(#arr)" />
+
+              <rect x="969" y="34" width="140" height="118" rx="12"
+                fill="#0d1527" stroke="#f59e0b" stroke-width="1.5" />
+              <text x="1039" y="64" text-anchor="middle" fill="#fcd34d"
+                font-size="14" font-weight="700">5. Result</text>
+              <text x="1039" y="88" text-anchor="middle" fill="#94a3b8"
+                font-size="12">DecisionPoints</text>
+              <text x="1039" y="108" text-anchor="middle" fill="#94a3b8"
+                font-size="12">breakdown</text>
+              <text x="1039" y="128" text-anchor="middle" fill="#e2e8f0"
+                font-size="11">.to_markdown/json()</text>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 3: 7 SCORERS -->
+      <section class="slide" data-title="7 модулей оценки">
+        <div class="slide-inner">
+          <div class="kicker">03 • Модули оценки (Phase 1 + Phase 2)</div>
+          <h2 class="slide-title">Два семейства скореров поверх единого TraceStep</h2>
+          <div class="grid-2">
+            <div class="card">
+              <div class="pill sky" style="margin-bottom:10px">
+                Phase 1 • Текстовые и семантические
+              </div>
+              <table class="tbl">
+                <tr>
+                  <th>Модуль</th>
+                  <th>Механика</th>
+                </tr>
+                <tr>
+                  <td><code>SemanticBoundaryScorer</code></td>
+                  <td>
+                    TextTiling depth-score по косинусному сходству окон поверх
+                    <code>step.as_semantic_text()</code>.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>GraphCentralityScorer</code></td>
+                  <td>LexRank / TextRank на матрице сходства (переиспользует кэш эмбеддингов).</td>
+                </tr>
+                <tr>
+                  <td><code>StructuralShiftScorer</code></td>
+                  <td>Бессловарный переход от длинных вопросов/сомнений к кратким утверждениям.</td>
+                </tr>
+                <tr>
+                  <td><code>NLIDecisionScorer</code></td>
+                  <td>
+                    Опциональный zero-shot NLI (<code>mDeBERTa-v3-base-mnli-xnli</code>)
+                    только для <code>thought</code>.
+                  </td>
+                </tr>
+              </table>
+            </div>
+            <div class="card">
+              <div class="pill emerald" style="margin-bottom:10px">
+                Phase 2 • Агентские (Tool-Use)
+              </div>
+              <table class="tbl">
+                <tr>
+                  <th>Модуль</th>
+                  <th>Механика</th>
+                </tr>
+                <tr>
+                  <td><code>PhaseTransitionScorer</code></td>
+                  <td>
+                    Выделяет смену фазы работы агента:
+                    <code>explore</code> → <code>mutate</code> → <code>verify</code>.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>DataFlowScorer</code></td>
+                  <td>
+                    Ищет связи (пути, ID, символы) из <code>tool_output</code>
+                    в последующих <code>tool_args</code>.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>LoopAndPivotScorer</code></td>
+                  <td>
+                    Схлопывает серии однотипных вызовов и поднимает разворот
+                    после <code>status="error"</code>.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>as_semantic_text()</code></td>
+                  <td>
+                    Бесшовно превращает <code>tool_call</code>/<code>tool_result</code>
+                    в компактный текст для эмбеддингов.
+                  </td>
+                </tr>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 4: CASE 1 TEXT COT -->
+      <section class="slide" data-title="Кейс 1: Text CoT (fast)">
+        <div class="slide-inner" id="slide-case-cot"></div>
+      </section>
+
+      <!-- SLIDE 5: CASE 2 PURE TOOL USE -->
+      <section class="slide" data-title="Кейс 2: Pure Tool-Use (tools_only)">
+        <div class="slide-inner" id="slide-case-tools"></div>
+      </section>
+
+      <!-- SLIDE 6: CASE 3 HYBRID -->
+      <section class="slide" data-title="Кейс 3: Hybrid Trace (hybrid)">
+        <div class="slide-inner" id="slide-case-hybrid"></div>
+      </section>
+
+      <!-- SLIDE 7: PLAYGROUND -->
+      <section class="slide" data-title="Интерактивный Playground">
+        <div class="slide-inner">
+          <div class="kicker">07 • Live Playground</div>
+          <div class="step-head">
+            <h2 class="slide-title">Интерактивная настройка весов и порогов</h2>
+            <div class="pill-row" id="pg-case-tabs"></div>
+          </div>
+          <div class="card">
+            <div class="step-head" style="margin-bottom:10px">
+              <div class="muted" id="pg-status"></div>
+              <button class="btn" id="pg-reset">Сбросить к пресету</button>
+            </div>
+            <div class="controls-row" id="pg-controls"></div>
+          </div>
+          <div class="grid-case">
+            <div class="card">
+              <h3>График скоров и выбранных пиков</h3>
+              <div id="pg-chart"></div>
+            </div>
+            <div class="card">
+              <div class="step-head" style="margin-bottom:10px">
+                <div class="pill-row">
+                  <button class="btn active" data-pgview="cards">Decision Points</button>
+                  <button class="btn" data-pgview="markdown">.to_markdown()</button>
+                  <button class="btn" data-pgview="json">.to_json()</button>
+                </div>
+                <span class="pill amber" id="pg-ratio-pill"></span>
+              </div>
+              <div id="pg-output" style="max-height:270px;overflow-y:auto"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 8: API & PRESETS -->
+      <section class="slide" data-title="API, пресеты и расширение">
+        <div class="slide-inner">
+          <div class="kicker">08 • Public API и расширяемость</div>
+          <h2 class="slide-title">Готово к встраиванию в любой пайплайн</h2>
+          <div class="grid-2">
+            <div class="card">
+              <h3>Python API и декларативные пресеты</h3>
+              <pre class="code">from trace_compressor import TraceCompressor, TraceDocument
+
+# 1. Через YAML-пресет (fast / accurate / tools_only / hybrid)
+compressor = TraceCompressor.from_config("config.yaml", preset="hybrid")
+
+# 2. Вход: сырой текст, list[str] или TraceDocument
+result = compressor.compress(TraceDocument(steps=[
+    TraceStep(kind="thought", text="Проверяем auth-токен..."),
+    TraceStep(kind="tool_call", tool_name="edit_file", tool_args={"path": "jwt.py"}),
+]))
+
+print(result.to_markdown(include_breakdown=True))
+print(result.to_json())</pre>
+            </div>
+            <div class="card">
+              <h3>Пресеты из <code>config.yaml</code> и плагины</h3>
+              <table class="tbl">
+                <tr><th>Пресет</th><th>Назначение</th><th>min_score</th></tr>
+                <tr>
+                  <td><code>fast</code></td>
+                  <td>CPU-only CoT (<code>rubert-tiny2</code>)</td>
+                  <td>0.55</td>
+                </tr>
+                <tr>
+                  <td><code>accurate</code></td>
+                  <td>CoT + <code>e5-small</code> + NLI</td>
+                  <td>0.55</td>
+                </tr>
+                <tr><td><code>tools_only</code></td><td>Чистые tool-use логи</td><td>0.40</td></tr>
+                <tr><td><code>hybrid</code></td><td>Мысли + инструменты</td><td>0.36</td></tr>
+              </table>
+              <p class="muted" style="margin-top:12px">
+                Через <code>@register_scorer</code> легко обернуть сторонние подходы:
+                Chonkie, wtpsplit (SaT), Sumy / PyTextRank, IsaNLP RST.
+              </p>
+              <div class="pill-row" style="margin-top:10px">
+                <a class="pill sky" href="https://github.com/NixNi/bonsai"
+                  target="_blank" rel="noopener">GitHub: NixNi/bonsai ↗</a>
+                <span class="pill emerald">pytest: 30 passed</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="dock">
+      <div class="pill-row">
+        <button class="btn" id="prev-btn">← Назад</button>
+        <button class="btn" id="next-btn">Далее →</button>
+        <button class="btn" id="overview-btn">Обзор (O)</button>
+      </div>
+      <div class="dots" id="dots"></div>
+      <div class="pill" id="slide-counter">01 / 08</div>
+    </footer>
+  </div>
+
+  <div class="overview-modal" id="overview-modal">
+    <div class="slide-inner">
+      <div class="step-head">
+        <h2 class="slide-title">Все слайды презентации</h2>
+        <button class="btn" id="close-overview">Закрыть (Esc)</button>
+      </div>
+      <div class="overview-grid" id="overview-grid"></div>
+    </div>
+  </div>
+
+  <script id="deck-data" type="application/json">{"meta": {"model": "cointegrated/rubert-tiny2", "warmup_ms": 6194.5, "repo_url": "https://github.com/NixNi/bonsai", "tests_passed": 30}, "cases": [{"key": "cot", "title": "Text CoT — Отладка API заказов", "badge": "preset: fast", "preset": "fast", "latency_ms": 20.14, "weights": {"semantic_boundary": 0.5, "graph_centrality": 0.3, "structural_shift": 0.2}, "pipeline": {"peak_distance": 2, "min_score": 0.55, "prominence": 0.08}, "steps": [{"index": 0, "kind": "thought", "text": "Пользователь жалуется на рост задержек API в сервисе заказов после утреннего релиза.", "raw_text": "Пользователь жалуется на рост задержек API в сервисе заказов после утреннего релиза.", "id": null, "tool_name": null, "tool_output": null, "status": null}, {"index": 1, "kind": "thought", "text": "Сначала кажется, что проблема связана с нехваткой памяти в контейнерах Kubernetes, но метрики RSS выглядят стабильно?", "raw_text": "Сначала кажется, что проблема связана с нехваткой памяти в контейнерах Kubernetes, но метрики RSS выглядят стабильно?", "id": null, "tool_name": null, "tool_output": null, "status": null}, {"index": 2, "kind": "thought", "text": "Может быть, деградировал внешний шлюз оплаты или увеличился размер JSON-ответов?", "raw_text": "Может быть, деградировал внешний шлюз оплаты или увеличился размер JSON-ответов?", "id": null, "tool_name": null, "tool_output": null, "status": null}, {"index": 3, "kind": "thought", "text": "Давайте посмотрим на профилирование базы данных и пул соединений PostgreSQL: там видны долгие ожидания блокировок на таблице orders.", "raw_text": "Давайте посмотрим на профилирование базы данных и пул соединений PostgreSQL: там видны долгие ожидания блокировок на таблице orders.", "id": null, "tool_name": null, "tool_output": null, "status": null}, {"index": 4, "kind": "thought", "text": "Оказывается, новая миграция добавила синхронный триггер аудита, который блокирует каждую транзакцию оформления заказа!", "raw_text": "Оказывается, новая миграция добавила синхронный триггер аудита, который блокирует каждую транзакцию оформления заказа!", "id": null, "tool_name": null, "tool_output": null, "status": null}, {"index": 5, "kind": "thought", "text": "Ясно: синхронный триггер аудита в PostgreSQL является главной причиной деградации.", "raw_text": "Ясно: синхронный триггер аудита в PostgreSQL является главной причиной деградации.", "id": null, "tool_name": null, "tool_output": null, "status": null}, {"index": 6, "kind": "thought", "text": "Как можно быстро устранить проблему без потери аудита и без длительного простоя?", "raw_text": "Как можно быстро устранить проблему без потери аудита и без длительного простоя?", "id": null, "tool_name": null, "tool_output": null, "status": null}, {"index": 7, "kind": "thought", "text": "Можно перенести запись событий аудита в асинхронную очередь RabbitMQ после коммита, либо переписать триггер на партиционированную таблицу.", "raw_text": "Можно перенести запись событий аудита в асинхронную очередь RabbitMQ после коммита, либо переписать триггер на партиционированную таблицу.", "id": null, "tool_name": null, "tool_output": null, "status": null}, {"index": 8, "kind": "thought", "text": "Но партиционирование потребует новой миграции и блокировки таблицы на проде, что сейчас слишком рискованно.", "raw_text": "Но партиционирование потребует новой миграции и блокировки таблицы на проде, что сейчас слишком рискованно.", "id": null, "tool_name": null, "tool_output": null, "status": null}, {"index": 9, "kind": "thought", "text": "Принимаем решение: отключаем синхронный триггер и переносим запись событий аудита в асинхронный воркер через RabbitMQ.", "raw_text": "Принимаем решение: отключаем синхронный триггер и переносим запись событий аудита в асинхронный воркер через RabbitMQ.", "id": null, "tool_name": null, "tool_output": null, "status": null}, {"index": 10, "kind": "thought", "text": "После внедрения этого изменения нужно сразу проверить p99 задержку эндпоинта POST /orders и убедиться в отсутствии потерянных событий.", "raw_text": "После внедрения этого изменения нужно сразу проверить p99 задержку эндпоинта POST /orders и убедиться в отсутствии потерянных событий.", "id": null, "tool_name": null, "tool_output": null, "status": null}], "result": {"decision_points": [{"step_index": 0, "text": "Пользователь жалуется на рост задержек API в сервисе заказов после утреннего релиза.", "score": 0.7159400399267418, "module_scores": {"semantic_boundary": 1.0, "graph_centrality": 0.3086854888178682, "structural_shift": 0.6166719664069068}, "metadata": null}, {"step_index": 3, "text": "Давайте посмотрим на профилирование базы данных и пул соединений PostgreSQL: там видны долгие ожидания блокировок на таблице orders.", "score": 0.7266375195618288, "module_scores": {"semantic_boundary": 0.6375432919745065, "graph_centrality": 0.713308878962967, "structural_shift": 0.9693660494284267}, "metadata": null}, {"step_index": 7, "text": "Можно перенести запись событий аудита в асинхронную очередь RabbitMQ после коммита, либо переписать триггер на партиционированную таблицу.", "score": 0.6180349398975147, "module_scores": {"semantic_boundary": 0.3604225454866154, "graph_centrality": 0.9322497184376501, "structural_shift": 0.79074375811456}, "metadata": null}, {"step_index": 9, "text": "Принимаем решение: отключаем синхронный триггер и переносим запись событий аудита в асинхронный воркер через RabbitMQ.", "score": 0.7839875336947213, "module_scores": {"semantic_boundary": 0.654785900412338, "graph_centrality": 1.0, "structural_shift": 0.7829729174427611}, "metadata": null}], "compression_ratio": 0.36363636363636365, "char_compression_ratio": 0.39663865546218485, "total_steps": 11, "total_chars": 1190, "compressed_chars": 472, "combined_scores": [0.7159400399267418, 0.3940328649241175, 0.43458205113573956, 0.7266375195618288, 0.6350142743358282, 0.6791843647117932, 0.5072360874380714, 0.6180349398975147, 0.4992949449569333, 0.7839875336947213, 0.3917484892919947], "breakdown": {"semantic_boundary": [1.0, 0.427964424647474, 0.8312464210312528, 0.6375432919745065, 0.47942107371911896, 0.5458122460895936, 0.701904216650947, 0.3604225454866154, 0.355051362931741, 0.654785900412338, 0.0], "graph_centrality": [0.3086854888178682, 0.6001688420012683, 0.0, 0.713308878962967, 0.6510124582542293, 0.7537749718349159, 0.47451216063669754, 0.9322497184376501, 0.5506297257970288, 1.0, 0.888825930528422], "structural_shift": [0.6166719664069068, 0.0, 0.09479420310056587, 0.9693660494284267, 1.0, 0.9007287505826083, 0.06965165460794266, 0.79074375811456, 0.7829017287597705, 0.7829729174427611, 0.6255035506673408]}}, "markdown": "# Decision Points Summary\n\n- **Selected steps:** 4 / 11 (`compression_ratio=0.36`)\n- **Characters retained:** 472 / 1190 (`char_ratio=0.40`)\n\n1. **[Step 0]** (score=`0.716`; semantic_boundary=1.00, graph_centrality=0.31, structural_shift=0.62)\n   Пользователь жалуется на рост задержек API в сервисе заказов после утреннего релиза.\n\n2. **[Step 3]** (score=`0.727`; semantic_boundary=0.64, graph_centrality=0.71, structural_shift=0.97)\n   Давайте посмотрим на профилирование базы данных и пул соединений PostgreSQL: там видны долгие ожидания блокировок на таблице orders.\n\n3. **[Step 7]** (score=`0.618`; semantic_boundary=0.36, graph_centrality=0.93, structural_shift=0.79)\n   Можно перенести запись событий аудита в асинхронную очередь RabbitMQ после коммита, либо переписать триггер на партиционированную таблицу.\n\n4. **[Step 9]** (score=`0.784`; semantic_boundary=0.65, graph_centrality=1.00, structural_shift=0.78)\n   Принимаем решение: отключаем синхронный триггер и переносим запись событий аудита в асинхронный воркер через RabbitMQ.\n\n## Score Breakdown\n\n| Step | Peak | Combined | semantic_boundary | graph_centrality | structural_shift |\n| --- | --- | --- | --- | --- | --- |\n| 0 | ★ | 0.716 | 1.000 | 0.309 | 0.617 |\n| 1 |  | 0.394 | 0.428 | 0.600 | 0.000 |\n| 2 |  | 0.435 | 0.831 | 0.000 | 0.095 |\n| 3 | ★ | 0.727 | 0.638 | 0.713 | 0.969 |\n| 4 |  | 0.635 | 0.479 | 0.651 | 1.000 |\n| 5 |  | 0.679 | 0.546 | 0.754 | 0.901 |\n| 6 |  | 0.507 | 0.702 | 0.475 | 0.070 |\n| 7 | ★ | 0.618 | 0.360 | 0.932 | 0.791 |\n| 8 |  | 0.499 | 0.355 | 0.551 | 0.783 |\n| 9 | ★ | 0.784 | 0.655 | 1.000 | 0.783 |\n| 10 |  | 0.392 | 0.000 | 0.889 | 0.626 |\n", "json": "{\n  \"decision_points\": [\n    {\n      \"step_index\": 0,\n      \"text\": \"Пользователь жалуется на рост задержек API в сервисе заказов после утреннего релиза.\",\n      \"score\": 0.7159400399267418,\n      \"module_scores\": {\n        \"semantic_boundary\": 1.0,\n        \"graph_centrality\": 0.3086854888178682,\n        \"structural_shift\": 0.6166719664069068\n      },\n      \"metadata\": null\n    },\n    {\n      \"step_index\": 3,\n      \"text\": \"Давайте посмотрим на профилирование базы данных и пул соединений PostgreSQL: там видны долгие ожидания блокировок на таблице orders.\",\n      \"score\": 0.7266375195618288,\n      \"module_scores\": {\n        \"semantic_boundary\": 0.6375432919745065,\n        \"graph_centrality\": 0.713308878962967,\n        \"structural_shift\": 0.9693660494284267\n      },\n      \"metadata\": null\n    },\n    {\n      \"step_index\": 7,\n      \"text\": \"Можно перенести запись событий аудита в асинхронную очередь RabbitMQ после коммита, либо переписать триггер на партиционированную таблицу.\",\n      \"score\": 0.6180349398975147,\n      \"module_scores\": {\n        \"semantic_boundary\": 0.3604225454866154,\n        \"graph_centrality\": 0.9322497184376501,\n        \"structural_shift\": 0.79074375811456\n      },\n      \"metadata\": null\n    },\n    {\n      \"step_index\": 9,\n      \"text\": \"Принимаем решение: отключаем синхронный триггер и переносим запись событий аудита в асинхронный воркер через RabbitMQ.\",\n      \"score\": 0.7839875336947213,\n      \"module_scores\": {\n        \"semantic_boundary\": 0.654785900412338,\n        \"graph_centrality\": 1.0,\n        \"structural_shift\": 0.7829729174427611\n      },\n      \"metadata\": null\n    }\n  ],\n  \"compression_ratio\": 0.36363636363636365,\n  \"char_compression_ratio\": 0.39663865546218485,\n  \"total_steps\": 11,\n  \"total_chars\": 1190,\n  \"compressed_chars\": 472,\n  \"combined_scores\": [\n    0.7159400399267418,\n    0.3940328649241175,\n    0.43458205113573956,\n    0.7266375195618288,\n    0.6350142743358282,\n    0.6791843647117932,\n    0.5072360874380714,\n    0.6180349398975147,\n    0.4992949449569333,\n    0.7839875336947213,\n    0.3917484892919947\n  ],\n  \"breakdown\": {\n    \"semantic_boundary\": [\n      1.0,\n      0.427964424647474,\n      0.8312464210312528,\n      0.6375432919745065,\n      0.47942107371911896,\n      0.5458122460895936,\n      0.701904216650947,\n      0.3604225454866154,\n      0.355051362931741,\n      0.654785900412338,\n      0.0\n    ],\n    \"graph_centrality\": [\n      0.3086854888178682,\n      0.6001688420012683,\n      0.0,\n      0.713308878962967,\n      0.6510124582542293,\n      0.7537749718349159,\n      0.47451216063669754,\n      0.9322497184376501,\n      0.5506297257970288,\n      1.0,\n      0.888825930528422\n    ],\n    \"structural_shift\": [\n      0.6166719664069068,\n      0.0,\n      0.09479420310056587,\n      0.9693660494284267,\n      1.0,\n      0.9007287505826083,\n      0.06965165460794266,\n      0.79074375811456,\n      0.7829017287597705,\n      0.7829729174427611,\n      0.6255035506673408\n    ]\n  }\n}"}, {"key": "tools", "title": "Pure Tool-Use — Поиск и фикс бага JWT", "badge": "preset: tools_only", "preset": "tools_only", "latency_ms": 14.33, "weights": {"phase_transition": 0.3, "data_flow": 0.25, "loop_and_pivot": 0.25, "semantic_boundary": 0.2}, "pipeline": {"peak_distance": 2, "min_score": 0.4, "prominence": 0.05}, "steps": [{"index": 0, "kind": "tool_call", "text": "list_files dir=src/", "raw_text": "", "id": "s0", "tool_name": "list_files", "tool_output": "src/api/ src/auth/ src/billing/ src/db/", "status": "ok"}, {"index": 1, "kind": "tool_call", "text": "grep_code query=session_cookie path=src/api/", "raw_text": "", "id": "s1", "tool_name": "grep_code", "tool_output": "No matches in src/api/", "status": "ok"}, {"index": 2, "kind": "tool_call", "text": "grep_code query=legacy_oauth path=src/billing/", "raw_text": "", "id": "s2", "tool_name": "grep_code", "tool_output": "dead_end_billing_hook.py:11", "status": "ok"}, {"index": 3, "kind": "tool_call", "text": "grep_code query=verify_token path=src/auth/", "raw_text": "", "id": "s3", "tool_name": "grep_code", "tool_output": "src/auth/jwt.py:42 def verify_token(token, leeway=0)", "status": "ok"}, {"index": 4, "kind": "tool_call", "text": "read_file path=src/auth/jwt.py start_line=35 end_line=70", "raw_text": "", "id": "s4", "tool_name": "read_file", "tool_output": "decode_jwt_claims leeway=0 strict_exp_check", "status": "ok"}, {"index": 5, "kind": "tool_call", "text": "read_file path=tests/test_jwt.py start_line=1 end_line=60", "raw_text": "", "id": "s5", "tool_name": "read_file", "tool_output": "test_expired_token_rejected test_clock_skew_leeway", "status": "ok"}, {"index": 6, "kind": "tool_call", "text": "edit_file path=src/auth/jwt.py target=decode_jwt_claims replacement=leeway=30", "raw_text": "", "id": "s6", "tool_name": "edit_file", "tool_output": "Applied patch to src/auth/jwt.py", "status": "ok"}, {"index": 7, "kind": "tool_call", "text": "run_pytest target=tests/test_jwt.py [error]", "raw_text": "", "id": "s7", "tool_name": "run_pytest", "tool_output": "FAILED test_expired_token_rejected: token expired 10s ago accepted", "status": "error"}, {"index": 8, "kind": "tool_call", "text": "read_file path=tests/test_jwt.py start_line=40 end_line=80", "raw_text": "", "id": "s8", "tool_name": "read_file", "tool_output": "clock_skew_window_max_5s strict_exp_check", "status": "ok"}, {"index": 9, "kind": "tool_call", "text": "edit_file path=src/auth/jwt.py target=strict_exp_check replacement=leeway=5", "raw_text": "", "id": "s9", "tool_name": "edit_file", "tool_output": "Updated src/auth/jwt.py with leeway=5", "status": "ok"}, {"index": 10, "kind": "tool_call", "text": "run_pytest target=tests/test_jwt.py", "raw_text": "", "id": "s10", "tool_name": "run_pytest", "tool_output": "2 passed in 0.18s", "status": "ok"}, {"index": 11, "kind": "tool_call", "text": "run_ruff target=src/auth/jwt.py", "raw_text": "", "id": "s11", "tool_name": "run_ruff", "tool_output": "All checks passed", "status": "ok"}, {"index": 12, "kind": "tool_call", "text": "git_status path=src/auth/jwt.py", "raw_text": "", "id": "s12", "tool_name": "git_status", "tool_output": "modified: src/auth/jwt.py", "status": "ok"}], "result": {"decision_points": [{"step_index": 0, "text": "list_files dir=src/", "score": 0.47079115093431206, "module_scores": {"phase_transition": 0.4, "data_flow": 0.6031646037372483, "loop_and_pivot": 0.0, "semantic_boundary": 1.0}, "metadata": null, "id": "s0", "kind": "tool_call", "tool_name": "list_files", "status": "ok"}, {"step_index": 3, "text": "grep_code query=verify_token path=src/auth/", "score": 0.6176386827832936, "module_scores": {"phase_transition": 0.0, "data_flow": 1.0, "loop_and_pivot": 0.75, "semantic_boundary": 0.9006934139164677}, "metadata": null, "id": "s3", "kind": "tool_call", "tool_name": "grep_code", "status": "ok"}, {"step_index": 6, "text": "edit_file path=src/auth/jwt.py target=decode_jwt_claims replacement=leeway=30", "score": 0.47499690757442864, "module_scores": {"phase_transition": 1.0, "data_flow": 0.5718669015352524, "loop_and_pivot": 0.0, "semantic_boundary": 0.16015091095307762}, "metadata": null, "id": "s6", "kind": "tool_call", "tool_name": "edit_file", "status": "ok"}, {"step_index": 8, "text": "read_file path=tests/test_jwt.py start_line=40 end_line=80", "score": 0.5548995414896888, "module_scores": {"phase_transition": 0.75, "data_flow": 0.1944985065547248, "loop_and_pivot": 1.0, "semantic_boundary": 0.1563745742550378}, "metadata": null, "id": "s8", "kind": "tool_call", "tool_name": "read_file", "status": "ok"}], "compression_ratio": 0.3076923076923077, "char_compression_ratio": 0.3203252032520325, "total_steps": 13, "total_chars": 615, "compressed_chars": 197, "combined_scores": [0.47079115093431206, 0.06732668218864848, 0.040733083296886255, 0.6176386827832936, 0.14601530732956214, 0.23045321916143752, 0.47499690757442864, 0.31748768300202224, 0.5548995414896888, 0.5171199959366438, 0.3329590912626107, 0.09315506053143353, 0.22499999999999998], "breakdown": {"phase_transition": [0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.9, 0.75, 1.0, 0.9, 0.0, 0.75], "data_flow": [0.6031646037372483, 0.0, 0.0, 1.0, 0.4483491025354235, 0.0, 0.5718669015352524, 0.0, 0.1944985065547248, 0.42532073410790144, 0.0, 0.0, 0.0], "loop_and_pivot": [0.0, 0.0, 0.0, 0.75, 0.0, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], "semantic_boundary": [1.0, 0.3366334109432424, 0.20366541648443126, 0.9006934139164677, 0.16964015847853126, 0.5272660958071875, 0.16015091095307762, 0.23743841501011123, 0.1563745742550378, 0.553949062048342, 0.31479545631305333, 0.46577530265716766, 0.0]}}, "markdown": "# Decision Points Summary\n\n- **Selected steps:** 4 / 13 (`compression_ratio=0.31`)\n- **Characters retained:** 197 / 615 (`char_ratio=0.32`)\n\n1. **[Step 0] `s0` `tool_call`** (score=`0.471`; phase_transition=0.40, data_flow=0.60, loop_and_pivot=0.00, semantic_boundary=1.00)\n   list_files dir=src/\n\n2. **[Step 3] `s3` `tool_call`** (score=`0.618`; phase_transition=0.00, data_flow=1.00, loop_and_pivot=0.75, semantic_boundary=0.90)\n   grep_code query=verify_token path=src/auth/\n\n3. **[Step 6] `s6` `tool_call`** (score=`0.475`; phase_transition=1.00, data_flow=0.57, loop_and_pivot=0.00, semantic_boundary=0.16)\n   edit_file path=src/auth/jwt.py target=decode_jwt_claims replacement=leeway=30\n\n4. **[Step 8] `s8` `tool_call`** (score=`0.555`; phase_transition=0.75, data_flow=0.19, loop_and_pivot=1.00, semantic_boundary=0.16)\n   read_file path=tests/test_jwt.py start_line=40 end_line=80\n\n## Score Breakdown\n\n| Step | Peak | Combined | phase_transition | data_flow | loop_and_pivot | semantic_boundary |\n| --- | --- | --- | --- | --- | --- | --- |\n| 0 | ★ | 0.471 | 0.400 | 0.603 | 0.000 | 1.000 |\n| 1 |  | 0.067 | 0.000 | 0.000 | 0.000 | 0.337 |\n| 2 |  | 0.041 | 0.000 | 0.000 | 0.000 | 0.204 |\n| 3 | ★ | 0.618 | 0.000 | 1.000 | 0.750 | 0.901 |\n| 4 |  | 0.146 | 0.000 | 0.448 | 0.000 | 0.170 |\n| 5 |  | 0.230 | 0.000 | 0.000 | 0.500 | 0.527 |\n| 6 | ★ | 0.475 | 1.000 | 0.572 | 0.000 | 0.160 |\n| 7 |  | 0.317 | 0.900 | 0.000 | 0.000 | 0.237 |\n| 8 | ★ | 0.555 | 0.750 | 0.194 | 1.000 | 0.156 |\n| 9 |  | 0.517 | 1.000 | 0.425 | 0.000 | 0.554 |\n| 10 |  | 0.333 | 0.900 | 0.000 | 0.000 | 0.315 |\n| 11 |  | 0.093 | 0.000 | 0.000 | 0.000 | 0.466 |\n| 12 |  | 0.225 | 0.750 | 0.000 | 0.000 | 0.000 |\n", "json": "{\n  \"decision_points\": [\n    {\n      \"step_index\": 0,\n      \"text\": \"list_files dir=src/\",\n      \"score\": 0.47079115093431206,\n      \"module_scores\": {\n        \"phase_transition\": 0.4,\n        \"data_flow\": 0.6031646037372483,\n        \"loop_and_pivot\": 0.0,\n        \"semantic_boundary\": 1.0\n      },\n      \"metadata\": null,\n      \"id\": \"s0\",\n      \"kind\": \"tool_call\",\n      \"tool_name\": \"list_files\",\n      \"status\": \"ok\"\n    },\n    {\n      \"step_index\": 3,\n      \"text\": \"grep_code query=verify_token path=src/auth/\",\n      \"score\": 0.6176386827832936,\n      \"module_scores\": {\n        \"phase_transition\": 0.0,\n        \"data_flow\": 1.0,\n        \"loop_and_pivot\": 0.75,\n        \"semantic_boundary\": 0.9006934139164677\n      },\n      \"metadata\": null,\n      \"id\": \"s3\",\n      \"kind\": \"tool_call\",\n      \"tool_name\": \"grep_code\",\n      \"status\": \"ok\"\n    },\n    {\n      \"step_index\": 6,\n      \"text\": \"edit_file path=src/auth/jwt.py target=decode_jwt_claims replacement=leeway=30\",\n      \"score\": 0.47499690757442864,\n      \"module_scores\": {\n        \"phase_transition\": 1.0,\n        \"data_flow\": 0.5718669015352524,\n        \"loop_and_pivot\": 0.0,\n        \"semantic_boundary\": 0.16015091095307762\n      },\n      \"metadata\": null,\n      \"id\": \"s6\",\n      \"kind\": \"tool_call\",\n      \"tool_name\": \"edit_file\",\n      \"status\": \"ok\"\n    },\n    {\n      \"step_index\": 8,\n      \"text\": \"read_file path=tests/test_jwt.py start_line=40 end_line=80\",\n      \"score\": 0.5548995414896888,\n      \"module_scores\": {\n        \"phase_transition\": 0.75,\n        \"data_flow\": 0.1944985065547248,\n        \"loop_and_pivot\": 1.0,\n        \"semantic_boundary\": 0.1563745742550378\n      },\n      \"metadata\": null,\n      \"id\": \"s8\",\n      \"kind\": \"tool_call\",\n      \"tool_name\": \"read_file\",\n      \"status\": \"ok\"\n    }\n  ],\n  \"compression_ratio\": 0.3076923076923077,\n  \"char_compression_ratio\": 0.3203252032520325,\n  \"total_steps\": 13,\n  \"total_chars\": 615,\n  \"compressed_chars\": 197,\n  \"combined_scores\": [\n    0.47079115093431206,\n    0.06732668218864848,\n    0.040733083296886255,\n    0.6176386827832936,\n    0.14601530732956214,\n    0.23045321916143752,\n    0.47499690757442864,\n    0.31748768300202224,\n    0.5548995414896888,\n    0.5171199959366438,\n    0.3329590912626107,\n    0.09315506053143353,\n    0.22499999999999998\n  ],\n  \"breakdown\": {\n    \"phase_transition\": [\n      0.4,\n      0.0,\n      0.0,\n      0.0,\n      0.0,\n      0.0,\n      1.0,\n      0.9,\n      0.75,\n      1.0,\n      0.9,\n      0.0,\n      0.75\n    ],\n    \"data_flow\": [\n      0.6031646037372483,\n      0.0,\n      0.0,\n      1.0,\n      0.4483491025354235,\n      0.0,\n      0.5718669015352524,\n      0.0,\n      0.1944985065547248,\n      0.42532073410790144,\n      0.0,\n      0.0,\n      0.0\n    ],\n    \"loop_and_pivot\": [\n      0.0,\n      0.0,\n      0.0,\n      0.75,\n      0.0,\n      0.5,\n      0.0,\n      0.0,\n      1.0,\n      0.0,\n      0.0,\n      0.0,\n      0.0\n    ],\n    \"semantic_boundary\": [\n      1.0,\n      0.3366334109432424,\n      0.20366541648443126,\n      0.9006934139164677,\n      0.16964015847853126,\n      0.5272660958071875,\n      0.16015091095307762,\n      0.23743841501011123,\n      0.1563745742550378,\n      0.553949062048342,\n      0.31479545631305333,\n      0.46577530265716766,\n      0.0\n    ]\n  }\n}"}, {"key": "hybrid", "title": "Hybrid Trace — Мысли + инструменты (Webhook 502)", "badge": "preset: hybrid", "preset": "hybrid", "latency_ms": 12.89, "weights": {"semantic_boundary": 0.25, "graph_centrality": 0.15, "structural_shift": 0.15, "phase_transition": 0.15, "data_flow": 0.15, "loop_and_pivot": 0.15}, "pipeline": {"peak_distance": 2, "min_score": 0.36, "prominence": 0.05}, "steps": [{"index": 0, "kind": "thought", "text": "Пользователи ловят плавающий 502 на webhook-эндпоинте; это таймаут воркера или падение парсера?", "raw_text": "Пользователи ловят плавающий 502 на webhook-эндпоинте; это таймаут воркера или падение парсера?", "id": "h0", "tool_name": null, "tool_output": null, "status": null}, {"index": 1, "kind": "tool_call", "text": "grep_code query=webhook_handler path=src/", "raw_text": "", "id": "h1", "tool_name": "grep_code", "tool_output": "src/webhooks/receiver.py:18", "status": "ok"}, {"index": 2, "kind": "tool_call", "text": "read_file path=src/webhooks/receiver.py", "raw_text": "", "id": "h2", "tool_name": "read_file", "tool_output": "parse_webhook_signature retry_timeout=2", "status": "ok"}, {"index": 3, "kind": "thought", "text": "Стоп, retry_timeout=2 слишком мал или падает parse_webhook_signature...?", "raw_text": "Стоп, retry_timeout=2 слишком мал или падает parse_webhook_signature...?", "id": "h3", "tool_name": null, "tool_output": null, "status": null}, {"index": 4, "kind": "tool_call", "text": "run_pytest target=tests/test_webhooks.py [error]", "raw_text": "", "id": "h4", "tool_name": "run_pytest", "tool_output": "KeyError: 'X-Hub-Signature-256' in parse_webhook_signature", "status": "error"}, {"index": 5, "kind": "thought", "text": "Причина найдена: в receiver.py используется регистрозависимый поиск заголовка.", "raw_text": "Причина найдена: в receiver.py используется регистрозависимый поиск заголовка.", "id": "h5", "tool_name": null, "tool_output": null, "status": null}, {"index": 6, "kind": "tool_call", "text": "edit_file path=src/webhooks/receiver.py target=parse_webhook_signature", "raw_text": "", "id": "h6", "tool_name": "edit_file", "tool_output": "Patched header lookup in src/webhooks/receiver.py", "status": "ok"}, {"index": 7, "kind": "tool_call", "text": "run_pytest target=tests/test_webhooks.py", "raw_text": "", "id": "h7", "tool_name": "run_pytest", "tool_output": "5 passed in 0.24s", "status": "ok"}, {"index": 8, "kind": "tool_call", "text": "run_ruff target=src/webhooks/receiver.py", "raw_text": "", "id": "h8", "tool_name": "run_ruff", "tool_output": "All checks passed", "status": "ok"}, {"index": 9, "kind": "thought", "text": "Решение: выкатываем case-insensitive поиск заголовка и мониторим 502 сутки.", "raw_text": "Решение: выкатываем case-insensitive поиск заголовка и мониторим 502 сутки.", "id": "h9", "tool_name": null, "tool_output": null, "status": null}], "result": {"decision_points": [{"step_index": 1, "text": "grep_code query=webhook_handler path=src/", "score": 0.4007655511068682, "module_scores": {"semantic_boundary": 0.20622096865357512, "graph_centrality": 0.9070160947108823, "structural_shift": 0.0, "phase_transition": 0.4210526315789474, "data_flow": 1.0, "loop_and_pivot": 0.0}, "metadata": null, "id": "h1", "kind": "tool_call", "tool_name": "grep_code", "status": "ok"}, {"step_index": 4, "text": "run_pytest target=tests/test_webhooks.py [error]", "score": 0.3781689155818223, "module_scores": {"semantic_boundary": 0.34994220283200506, "graph_centrality": 0.9582580062674494, "structural_shift": 0.0, "phase_transition": 0.7368421052631579, "data_flow": 0.24278898762819967, "loop_and_pivot": 0.0}, "metadata": null, "id": "h4", "kind": "tool_call", "tool_name": "run_pytest", "status": "error"}, {"step_index": 6, "text": "edit_file path=src/webhooks/receiver.py target=parse_webhook_signature", "score": 0.5651563985783091, "module_scores": {"semantic_boundary": 0.2370609505689199, "graph_centrality": 1.0, "structural_shift": 0.0, "phase_transition": 1.0, "data_flow": 0.37260773957386095, "loop_and_pivot": 1.0}, "metadata": null, "id": "h6", "kind": "tool_call", "tool_name": "edit_file", "status": "ok"}], "compression_ratio": 0.3, "char_compression_ratio": 0.26588628762541805, "total_steps": 10, "total_chars": 598, "compressed_chars": 159, "combined_scores": [0.265036179293121, 0.4007655511068682, 0.23901838222396043, 0.1817742479142057, 0.3781689155818223, 0.22450594031261173, 0.5651563985783091, 0.3356159738180088, 0.36152435261955074, 0.13426180929537476], "breakdown": {"semantic_boundary": [1.0, 0.20622096865357512, 0.2562783060137961, 0.4892799151342195, 0.34994220283200506, 0.16229320769376043, 0.2370609505689199, 0.1949977520654009, 0.8621940284108978, 0.0], "graph_centrality": [0.0, 0.9070160947108823, 0.9472083101356258, 0.26643607828858124, 0.9582580062674494, 0.22621758926114416, 1.0, 0.9650751509584256, 0.9731723034455086, 0.07747951837826007], "structural_shift": [0.10024119528747334, 0.0, 0.0, 0.12992571591575788, 0.0, 1.0, 0.0, 0.0, 0.0, 0.8175992102575717], "phase_transition": [0.0, 0.4210526315789474, 0.0, 0.0, 0.7368421052631579, 0.0, 1.0, 0.9473684210526316, 0.0, 0.0], "data_flow": [0.0, 1.0, 0.21911706133445016, 0.0, 0.24278898762819967, 0.0, 0.37260773957386095, 0.0, 0.0, 0.0], "loop_and_pivot": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]}}, "markdown": "# Decision Points Summary\n\n- **Selected steps:** 3 / 10 (`compression_ratio=0.30`)\n- **Characters retained:** 159 / 598 (`char_ratio=0.27`)\n\n1. **[Step 1] `h1` `tool_call`** (score=`0.401`; semantic_boundary=0.21, graph_centrality=0.91, structural_shift=0.00, phase_transition=0.42, data_flow=1.00, loop_and_pivot=0.00)\n   grep_code query=webhook_handler path=src/\n\n2. **[Step 4] `h4` `tool_call`** (score=`0.378`; semantic_boundary=0.35, graph_centrality=0.96, structural_shift=0.00, phase_transition=0.74, data_flow=0.24, loop_and_pivot=0.00)\n   run_pytest target=tests/test_webhooks.py [error]\n\n3. **[Step 6] `h6` `tool_call`** (score=`0.565`; semantic_boundary=0.24, graph_centrality=1.00, structural_shift=0.00, phase_transition=1.00, data_flow=0.37, loop_and_pivot=1.00)\n   edit_file path=src/webhooks/receiver.py target=parse_webhook_signature\n\n## Score Breakdown\n\n| Step | Peak | Combined | semantic_boundary | graph_centrality | structural_shift | phase_transition | data_flow | loop_and_pivot |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| 0 |  | 0.265 | 1.000 | 0.000 | 0.100 | 0.000 | 0.000 | 0.000 |\n| 1 | ★ | 0.401 | 0.206 | 0.907 | 0.000 | 0.421 | 1.000 | 0.000 |\n| 2 |  | 0.239 | 0.256 | 0.947 | 0.000 | 0.000 | 0.219 | 0.000 |\n| 3 |  | 0.182 | 0.489 | 0.266 | 0.130 | 0.000 | 0.000 | 0.000 |\n| 4 | ★ | 0.378 | 0.350 | 0.958 | 0.000 | 0.737 | 0.243 | 0.000 |\n| 5 |  | 0.225 | 0.162 | 0.226 | 1.000 | 0.000 | 0.000 | 0.000 |\n| 6 | ★ | 0.565 | 0.237 | 1.000 | 0.000 | 1.000 | 0.373 | 1.000 |\n| 7 |  | 0.336 | 0.195 | 0.965 | 0.000 | 0.947 | 0.000 | 0.000 |\n| 8 |  | 0.362 | 0.862 | 0.973 | 0.000 | 0.000 | 0.000 | 0.000 |\n| 9 |  | 0.134 | 0.000 | 0.077 | 0.818 | 0.000 | 0.000 | 0.000 |\n", "json": "{\n  \"decision_points\": [\n    {\n      \"step_index\": 1,\n      \"text\": \"grep_code query=webhook_handler path=src/\",\n      \"score\": 0.4007655511068682,\n      \"module_scores\": {\n        \"semantic_boundary\": 0.20622096865357512,\n        \"graph_centrality\": 0.9070160947108823,\n        \"structural_shift\": 0.0,\n        \"phase_transition\": 0.4210526315789474,\n        \"data_flow\": 1.0,\n        \"loop_and_pivot\": 0.0\n      },\n      \"metadata\": null,\n      \"id\": \"h1\",\n      \"kind\": \"tool_call\",\n      \"tool_name\": \"grep_code\",\n      \"status\": \"ok\"\n    },\n    {\n      \"step_index\": 4,\n      \"text\": \"run_pytest target=tests/test_webhooks.py [error]\",\n      \"score\": 0.3781689155818223,\n      \"module_scores\": {\n        \"semantic_boundary\": 0.34994220283200506,\n        \"graph_centrality\": 0.9582580062674494,\n        \"structural_shift\": 0.0,\n        \"phase_transition\": 0.7368421052631579,\n        \"data_flow\": 0.24278898762819967,\n        \"loop_and_pivot\": 0.0\n      },\n      \"metadata\": null,\n      \"id\": \"h4\",\n      \"kind\": \"tool_call\",\n      \"tool_name\": \"run_pytest\",\n      \"status\": \"error\"\n    },\n    {\n      \"step_index\": 6,\n      \"text\": \"edit_file path=src/webhooks/receiver.py target=parse_webhook_signature\",\n      \"score\": 0.5651563985783091,\n      \"module_scores\": {\n        \"semantic_boundary\": 0.2370609505689199,\n        \"graph_centrality\": 1.0,\n        \"structural_shift\": 0.0,\n        \"phase_transition\": 1.0,\n        \"data_flow\": 0.37260773957386095,\n        \"loop_and_pivot\": 1.0\n      },\n      \"metadata\": null,\n      \"id\": \"h6\",\n      \"kind\": \"tool_call\",\n      \"tool_name\": \"edit_file\",\n      \"status\": \"ok\"\n    }\n  ],\n  \"compression_ratio\": 0.3,\n  \"char_compression_ratio\": 0.26588628762541805,\n  \"total_steps\": 10,\n  \"total_chars\": 598,\n  \"compressed_chars\": 159,\n  \"combined_scores\": [\n    0.265036179293121,\n    0.4007655511068682,\n    0.23901838222396043,\n    0.1817742479142057,\n    0.3781689155818223,\n    0.22450594031261173,\n    0.5651563985783091,\n    0.3356159738180088,\n    0.36152435261955074,\n    0.13426180929537476\n  ],\n  \"breakdown\": {\n    \"semantic_boundary\": [\n      1.0,\n      0.20622096865357512,\n      0.2562783060137961,\n      0.4892799151342195,\n      0.34994220283200506,\n      0.16229320769376043,\n      0.2370609505689199,\n      0.1949977520654009,\n      0.8621940284108978,\n      0.0\n    ],\n    \"graph_centrality\": [\n      0.0,\n      0.9070160947108823,\n      0.9472083101356258,\n      0.26643607828858124,\n      0.9582580062674494,\n      0.22621758926114416,\n      1.0,\n      0.9650751509584256,\n      0.9731723034455086,\n      0.07747951837826007\n    ],\n    \"structural_shift\": [\n      0.10024119528747334,\n      0.0,\n      0.0,\n      0.12992571591575788,\n      0.0,\n      1.0,\n      0.0,\n      0.0,\n      0.0,\n      0.8175992102575717\n    ],\n    \"phase_transition\": [\n      0.0,\n      0.4210526315789474,\n      0.0,\n      0.0,\n      0.7368421052631579,\n      0.0,\n      1.0,\n      0.9473684210526316,\n      0.0,\n      0.0\n    ],\n    \"data_flow\": [\n      0.0,\n      1.0,\n      0.21911706133445016,\n      0.0,\n      0.24278898762819967,\n      0.0,\n      0.37260773957386095,\n      0.0,\n      0.0,\n      0.0\n    ],\n    \"loop_and_pivot\": [\n      0.0,\n      0.0,\n      0.0,\n      0.0,\n      0.0,\n      0.0,\n      1.0,\n      0.0,\n      0.0,\n      0.0\n    ]\n  }\n}"}]}</script>
+  <script>
+    const DECK = JSON.parse(document.getElementById("deck-data").textContent);
+    const slides = Array.from(document.querySelectorAll("section.slide"));
+    const COLORS = {
+      combined: "#f8fafc",
+      semantic_boundary: "#38bdf8",
+      graph_centrality: "#34d399",
+      structural_shift: "#a78bfa",
+      phase_transition: "#34d399",
+      data_flow: "#38bdf8",
+      loop_and_pivot: "#fb7185",
+    };
+
+    let currentSlide = 0;
+    let pgCaseIdx = 1; // start playground on Pure Tool-Use or switch freely
+    let pgView = "cards";
+    let pgState = null;
+
+    function esc(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderSvgChart(steps, combined, breakdown, peaks, minScore, height = 205) {
+      const n = steps.length;
+      const w = 820;
+      const padL = 38;
+      const padR = 16;
+      const padT = 18;
+      const padB = 26;
+      const plotW = w - padL - padR;
+      const plotH = height - padT - padB;
+      const xOf = (i) => (n <= 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW);
+      const yOf = (v) => padT + (1 - v) * plotH;
+      const peakSet = new Set(peaks);
+
+      const grid = [0, 0.25, 0.5, 0.75, 1.0]
+        .map((v) => {
+          const y = yOf(v).toFixed(1);
+          const ly = (Number(y) + 3.5).toFixed(1);
+          return (
+            `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" ` +
+            `stroke="#334155" stroke-width="1" opacity="0.4" />` +
+            `<text x="${padL - 6}" y="${ly}" text-anchor="end" ` +
+            `fill="#94a3b8" font-size="10">${v.toFixed(2)}</text>`
+          );
+        })
+        .join("");
+
+      const thrY = yOf(minScore).toFixed(1);
+      const thrLine =
+        `<line x1="${padL}" y1="${thrY}" x2="${w - padR}" y2="${thrY}" ` +
+        `stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="6 4" opacity="0.85" />` +
+        `<text x="${w - padR}" y="${(Number(thrY) - 4).toFixed(1)}" ` +
+        `text-anchor="end" fill="#fcd34d" font-size="10">min=${minScore.toFixed(2)}</text>`;
+
+      const lines = Object.entries(breakdown)
+        .map(([name, arr]) => {
+          const pts = arr.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+          const col = COLORS[name] || "#94a3b8";
+          return (
+            `<polyline fill="none" stroke="${col}" stroke-width="1.6" ` +
+            `stroke-dasharray="4 3" opacity="0.72" points="${pts}" />`
+          );
+        })
+        .join("");
+
+      const combPts = combined
+        .map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`)
+        .join(" ");
+      const combLine =
+        `<polyline fill="none" stroke="#f8fafc" stroke-width="2.6" points="${combPts}" />`;
+
+      const dots = combined
+        .map((v, i) => {
+          const cx = xOf(i).toFixed(1);
+          const cy = yOf(v).toFixed(1);
+          if (peakSet.has(i)) {
+            return (
+              `<circle cx="${cx}" cy="${cy}" r="6.5" fill="#f59e0b" ` +
+              `stroke="#070d1a" stroke-width="2" />` +
+              `<text x="${cx}" y="${(Number(cy) - 10).toFixed(1)}" text-anchor="middle" ` +
+              `fill="#fcd34d" font-size="10.5" font-weight="700">★ ${v.toFixed(2)}</text>`
+            );
+          }
+          return `<circle cx="${cx}" cy="${cy}" r="3" fill="#e2e8f0" opacity="0.65" />`;
+        })
+        .join("");
+
+      const xAxis = steps
+        .map((s, i) => {
+          const fill = peakSet.has(i) ? "#fcd34d" : "#94a3b8";
+          const fw = peakSet.has(i) ? "700" : "400";
+          return (
+            `<text x="${xOf(i).toFixed(1)}" y="${height - 7}" text-anchor="middle" ` +
+            `fill="${fill}" font-size="10.5" font-weight="${fw}">S${i}</text>`
+          );
+        })
+        .join("");
+
+      return (
+        `<svg class="chart-svg" viewBox="0 0 ${w} ${height}" ` +
+        `preserveAspectRatio="xMidYMid meet">` +
+        `${grid}${thrLine}${lines}${combLine}${dots}${xAxis}</svg>`
+      );
+    }
+
+    function renderHeroKpis() {
+      const avgRatio =
+        DECK.cases.reduce((a, c) => a + c.result.compression_ratio, 0) / DECK.cases.length;
+      const avgMs =
+        DECK.cases.reduce((a, c) => a + c.latency_ms, 0) / DECK.cases.length;
+      document.getElementById("hero-kpis").innerHTML = `
+        <div class="card">
+          <div class="muted">Сжатие в среднем</div>
+          <div class="kpi-num">${(avgRatio * 100).toFixed(0)}%</div>
+          <div class="muted">оставлено от исходных шагов</div>
+        </div>
+        <div class="card">
+          <div class="muted">Скорость на CPU</div>
+          <div class="kpi-num">${avgMs.toFixed(1)} ms</div>
+          <div class="muted">${esc(DECK.meta.model)}</div>
+        </div>
+        <div class="card">
+          <div class="muted">Модули &amp; пресеты</div>
+          <div class="kpi-num">7 / 4</div>
+          <div class="muted">fast • accurate • tools_only • hybrid</div>
+        </div>
+        <div class="card">
+          <div class="muted">Надёжность</div>
+          <div class="kpi-num">${DECK.meta.tests_passed} / ${DECK.meta.tests_passed}</div>
+          <div class="muted">pytest unit + real-model integration</div>
+        </div>
+      `;
+    }
+
+    function renderCaseSlide(caseKey, targetId, slideNum) {
+      const c = DECK.cases.find((item) => item.key === caseKey);
+      const peakSet = new Set(c.result.decision_points.map((d) => d.step_index));
+      const chart = renderSvgChart(
+        c.steps,
+        c.result.combined_scores,
+        c.result.breakdown,
+        Array.from(peakSet),
+        c.pipeline.min_score,
+        185
+      );
+      const legend = Object.keys(c.result.breakdown)
+        .map((m) => {
+          const col = COLORS[m] || "#94a3b8";
+          return `<span class="pill" style="color:${col}">${esc(m)}</span>`;
+        })
+        .join("");
+
+      const stepsHtml = c.steps
+        .map((s, i) => {
+          const isPeak = peakSet.has(i);
+          const sc = c.result.combined_scores[i];
+          const kindCls = s.kind === "thought" ? "sky" : "emerald";
+          const errPill = s.status === "error" ? `<span class="pill rose">error</span>` : "";
+          return `
+            <div class="step-row ${isPeak ? "is-peak" : ""}">
+              <div class="step-head">
+                <div class="pill-row">
+                  <span class="pill ${isPeak ? "amber" : ""}">
+                    ${isPeak ? "★ " : ""}S${i}
+                  </span>
+                  <span class="pill ${kindCls}">${esc(s.kind)}</span>
+                  ${errPill}
+                </div>
+                <span class="pill ${isPeak ? "amber" : ""}">score=${sc.toFixed(3)}</span>
+              </div>
+              <div>${esc(s.text)}</div>
+            </div>
+          `;
+        })
+        .join("");
+
+      const dpsHtml = c.result.decision_points
+        .map((dp, idx) => {
+          const mods = Object.entries(dp.module_scores)
+            .map(([k, v]) => `${k}=${v.toFixed(2)}`)
+            .join(" • ");
+          return `
+            <div class="dp-row">
+              <div class="step-head">
+                <span class="pill sky">#${idx + 1} • Step ${dp.step_index}</span>
+                <span class="pill amber">score=${dp.score.toFixed(3)}</span>
+              </div>
+              <div style="margin-bottom:4px">${esc(dp.text)}</div>
+              <div class="muted" style="font-family:var(--mono);font-size:11px">${esc(mods)}</div>
+            </div>
+          `;
+        })
+        .join("");
+
+      document.getElementById(targetId).innerHTML = `
+        <div class="kicker">0${slideNum} • Реальный прогон</div>
+        <div class="step-head">
+          <h2 class="slide-title">${esc(c.title)}</h2>
+          <div class="pill-row">
+            <span class="pill sky">${esc(c.badge)}</span>
+            <span class="pill amber">
+              ${c.result.decision_points.length} / ${c.result.total_steps} шагов
+              (${(c.result.compression_ratio * 100).toFixed(0)}%)
+            </span>
+            <span class="pill emerald">${c.latency_ms} ms</span>
+          </div>
+        </div>
+        <div class="card" style="padding:12px 16px">
+          ${chart}
+          <div class="pill-row" style="margin-top:6px">
+            <span class="pill" style="color:#f8fafc">combined</span>
+            ${legend}
+          </div>
+        </div>
+        <div class="grid-case">
+          <div class="card">
+            <h3>Все шаги исходного трейса</h3>
+            <div class="step-scroll" style="max-height:245px">${stepsHtml}</div>
+          </div>
+          <div class="card">
+            <h3>Выделенные Decision Points</h3>
+            <div class="step-scroll" style="max-height:245px">${dpsHtml}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function resetPlaygroundState() {
+      const c = DECK.cases[pgCaseIdx];
+      pgState = {
+        minScore: c.pipeline.min_score,
+        peakDist: c.pipeline.peak_distance,
+        weights: { ...c.weights },
+      };
+    }
+
+    function computePgLive(c) {
+      const wEqual = Object.keys(c.weights).every(
+        (k) => Math.abs((pgState.weights[k] ?? 0) - c.weights[k]) < 1e-6
+      );
+      const isBase =
+        wEqual &&
+        Math.abs(pgState.minScore - c.pipeline.min_score) < 1e-6 &&
+        pgState.peakDist === c.pipeline.peak_distance;
+
+      if (isBase) {
+        return {
+          combined: c.result.combined_scores,
+          peaks: c.result.decision_points.map((d) => d.step_index),
+          isBase: true,
+        };
+      }
+      const n = c.steps.length;
+      const bd = c.result.breakdown;
+      const mods = Object.keys(c.weights);
+      const wSum = Math.max(
+        mods.reduce((acc, m) => acc + (pgState.weights[m] ?? 0), 0),
+        1e-9
+      );
+      const combined = [];
+      for (let i = 0; i < n; i++) {
+        let val = 0;
+        for (const m of mods) {
+          val += (pgState.weights[m] ?? 0) * (bd[m]?.[i] ?? 0);
+        }
+        combined.push(Math.min(1, Math.max(0, val / wSum)));
+      }
+      const minV = Math.min(...combined);
+      const padded = [minV - 1e-9, ...combined, minV - 1e-9];
+      const promMin = c.pipeline.prominence || 0;
+      const cands = [];
+      for (let i = 1; i < padded.length - 1; i++) {
+        const isMax = padded[i] > padded[i - 1] && padded[i] >= padded[i + 1];
+        if (isMax && padded[i] >= pgState.minScore) {
+          let lMin = padded[i];
+          for (let l = i - 1; l >= 0; l--) {
+            lMin = Math.min(lMin, padded[l]);
+            if (padded[l] > padded[i]) break;
+          }
+          let rMin = padded[i];
+          for (let r = i + 1; r < padded.length; r++) {
+            rMin = Math.min(rMin, padded[r]);
+            if (padded[r] > padded[i]) break;
+          }
+          if (padded[i] - Math.max(lMin, rMin) >= promMin) {
+            cands.push({ idx: i - 1, val: padded[i] });
+          }
+        }
+      }
+      cands.sort((a, b) => b.val - a.val);
+      const kept = [];
+      for (const cand of cands) {
+        if (kept.every((k) => Math.abs(k - cand.idx) >= pgState.peakDist)) {
+          kept.push(cand.idx);
+        }
+      }
+      kept.sort((a, b) => a - b);
+      return { combined, peaks: kept, isBase: false };
+    }
+
+    function renderPlayground() {
+      const c = DECK.cases[pgCaseIdx];
+      if (!pgState) resetPlaygroundState();
+      const live = computePgLive(c);
+
+      document.getElementById("pg-case-tabs").innerHTML = DECK.cases
+        .map(
+          (item, i) =>
+            `<button class="btn ${i === pgCaseIdx ? "active" : ""}" data-pgcase="${i}">` +
+            `${esc(item.title)}</button>`
+        )
+        .join("");
+      document.querySelectorAll("[data-pgcase]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          pgCaseIdx = Number(btn.dataset.pgcase);
+          resetPlaygroundState();
+          renderPlayground();
+        });
+      });
+
+      const modSliders = Object.keys(c.weights)
+        .map(
+          (m) => `
+          <div class="ctrl">
+            <label>${esc(m)} <span>${(pgState.weights[m] ?? 0).toFixed(2)}</span></label>
+            <input type="range" min="0" max="1" step="0.05"
+              value="${pgState.weights[m] ?? 0}" data-pgw="${esc(m)}" />
+          </div>`
+        )
+        .join("");
+
+      document.getElementById("pg-controls").innerHTML = `
+        <div class="ctrl">
+          <label>min_score <span>${pgState.minScore.toFixed(2)}</span></label>
+          <input type="range" min="0.15" max="0.85" step="0.01"
+            value="${pgState.minScore}" id="pg-min" />
+        </div>
+        <div class="ctrl">
+          <label>peak_distance <span>${pgState.peakDist}</span></label>
+          <input type="range" min="1" max="5" step="1"
+            value="${pgState.peakDist}" id="pg-dist" />
+        </div>
+        ${modSliders}
+      `;
+
+      document.getElementById("pg-min").addEventListener("input", (e) => {
+        pgState.minScore = Number(e.target.value);
+        renderPlayground();
+      });
+      document.getElementById("pg-dist").addEventListener("input", (e) => {
+        pgState.peakDist = Number(e.target.value);
+        renderPlayground();
+      });
+      document.querySelectorAll("[data-pgw]").forEach((inp) => {
+        inp.addEventListener("input", (e) => {
+          pgState.weights[e.target.dataset.pgw] = Number(e.target.value);
+          renderPlayground();
+        });
+      });
+
+      document.getElementById("pg-status").textContent = live.isBase
+        ? `Точный baseline Python (${c.badge})`
+        : "Live-пересчёт пиков и весов на основе реальных матриц breakdown";
+
+      const ratio = ((live.peaks.length / c.steps.length) * 100).toFixed(0);
+      document.getElementById("pg-ratio-pill").textContent =
+        `${live.peaks.length} / ${c.steps.length} (${ratio}%)`;
+
+      document.getElementById("pg-chart").innerHTML = renderSvgChart(
+        c.steps,
+        live.combined,
+        c.result.breakdown,
+        live.peaks,
+        pgState.minScore,
+        215
+      );
+
+      const outEl = document.getElementById("pg-output");
+      if (pgView === "cards") {
+        outEl.innerHTML = live.peaks.length
+          ? live.peaks
+              .map(
+                (idx, pos) => `
+              <div class="dp-row">
+                <div class="step-head">
+                  <span class="pill sky">#${pos + 1} • Step ${idx}</span>
+                  <span class="pill amber">score=${live.combined[idx].toFixed(3)}</span>
+                </div>
+                <div>${esc(c.steps[idx].text)}</div>
+              </div>`
+              )
+              .join("")
+          : `<div class="muted">Нет шагов выше min_score=${pgState.minScore.toFixed(2)}</div>`;
+      } else if (pgView === "markdown") {
+        const md = live.isBase
+          ? c.markdown
+          : live.peaks
+              .map((idx, pos) => {
+                const sc = live.combined[idx].toFixed(3);
+                return `${pos + 1}. **[Step ${idx}]** (${sc}): ${c.steps[idx].text}`;
+              })
+              .join("\n");
+        outEl.innerHTML = `<pre class="code">${esc(md)}</pre>`;
+      } else {
+        const jsTxt = live.isBase
+          ? c.json
+          : JSON.stringify(
+              {
+                decision_points: live.peaks.map((idx) => ({
+                  step_index: idx,
+                  score: Number(live.combined[idx].toFixed(4)),
+                  text: c.steps[idx].text,
+                })),
+                combined_scores: live.combined.map((v) => Number(v.toFixed(4))),
+              },
+              null,
+              2
+            );
+        outEl.innerHTML = `<pre class="code">${esc(jsTxt)}</pre>`;
+      }
+    }
+
+    function goToSlide(idx) {
+      const clamped = Math.max(0, Math.min(slides.length - 1, idx));
+      currentSlide = clamped;
+      slides.forEach((s, i) => {
+        s.classList.toggle("active", i === clamped);
+        s.classList.toggle("prev", i < clamped);
+      });
+      document.getElementById("progress-fill").style.width =
+        `${((clamped + 1) / slides.length) * 100}%`;
+      document.getElementById("slide-counter").textContent =
+        `${String(clamped + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}`;
+      document.querySelectorAll(".dot-btn").forEach((d, i) => {
+        d.classList.toggle("active", i === clamped);
+      });
+    }
+
+    function buildNavigation() {
+      const dotsEl = document.getElementById("dots");
+      dotsEl.innerHTML = slides
+        .map(
+          (s, i) =>
+            `<button class="dot-btn ${i === 0 ? "active" : ""}" ` +
+            `title="${esc(s.dataset.title)}" data-dot="${i}"></button>`
+        )
+        .join("");
+      dotsEl.querySelectorAll(".dot-btn").forEach((btn) => {
+        btn.addEventListener("click", () => goToSlide(Number(btn.dataset.dot)));
+      });
+
+      document.getElementById("overview-grid").innerHTML = slides
+        .map(
+          (s, i) => `
+          <button class="ov-card" data-ov="${i}">
+            <div class="kicker">Слайд ${String(i + 1).padStart(2, "0")}</div>
+            <h3 style="margin:6px 0 0">${esc(s.dataset.title)}</h3>
+          </button>`
+        )
+        .join("");
+      document.querySelectorAll("[data-ov]").forEach((card) => {
+        card.addEventListener("click", () => {
+          document.getElementById("overview-modal").classList.remove("open");
+          goToSlide(Number(card.dataset.ov));
+        });
+      });
+    }
+
+    document.getElementById("prev-btn").addEventListener("click", () => {
+      goToSlide(currentSlide - 1);
+    });
+    document.getElementById("next-btn").addEventListener("click", () => {
+      goToSlide(currentSlide + 1);
+    });
+    document.getElementById("overview-btn").addEventListener("click", () => {
+      document.getElementById("overview-modal").classList.toggle("open");
+    });
+    document.getElementById("close-overview").addEventListener("click", () => {
+      document.getElementById("overview-modal").classList.remove("open");
+    });
+    document.getElementById("pg-reset").addEventListener("click", () => {
+      resetPlaygroundState();
+      renderPlayground();
+    });
+    document.querySelectorAll("[data-pgview]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        pgView = btn.dataset.pgview;
+        document.querySelectorAll("[data-pgview]").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+        });
+        renderPlayground();
+      });
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.target && e.target.tagName === "INPUT") return;
+      const modal = document.getElementById("overview-modal");
+      if (e.key === "Escape") {
+        modal.classList.remove("open");
+        return;
+      }
+      if (e.key.toLowerCase() === "o") {
+        modal.classList.toggle("open");
+        return;
+      }
+      if (modal.classList.contains("open")) return;
+      if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
+        e.preventDefault();
+        goToSlide(currentSlide + 1);
+      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        e.preventDefault();
+        goToSlide(currentSlide - 1);
+      } else if (e.key === "Home") {
+        goToSlide(0);
+      } else if (e.key === "End") {
+        goToSlide(slides.length - 1);
+      } else if (e.key >= "1" && e.key <= "8") {
+        goToSlide(Number(e.key) - 1);
+      }
+    });
+
+    renderHeroKpis();
+    renderCaseSlide("cot", "slide-case-cot", 4);
+    renderCaseSlide("tools", "slide-case-tools", 5);
+    renderCaseSlide("hybrid", "slide-case-hybrid", 6);
+    resetPlaygroundState();
+    renderPlayground();
+    buildNavigation();
+    goToSlide(0);
+  </script>
+</body>
+</html>
