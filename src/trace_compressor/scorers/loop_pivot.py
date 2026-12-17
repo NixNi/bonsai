@@ -9,6 +9,7 @@ import numpy as np
 from ..context import TraceContext
 from ..types import TraceStep
 from .base import BaseScorer, register_scorer
+from .phase import is_passive_tool_step
 
 
 def _arg_value_tokens(tool_args: dict[str, Any] | None) -> set[str]:
@@ -74,6 +75,7 @@ class LoopAndPivotScorer(BaseScorer):
         pivot_weight: float = 1.0,
         loop_exit_weight: float = 0.75,
         recovery_weight: float = 0.90,
+        passive_step_weight: float = 0.20,
     ) -> None:
         if min_loop_len < 2:
             raise ValueError(f"min_loop_len must be >= 2, got {min_loop_len}")
@@ -83,12 +85,17 @@ class LoopAndPivotScorer(BaseScorer):
             )
         if pivot_weight < 0.0 or loop_exit_weight < 0.0 or recovery_weight < 0.0:
             raise ValueError("weights must be >= 0")
+        if not 0.0 <= passive_step_weight <= 1.0:
+            raise ValueError(
+                f"passive_step_weight must be in [0, 1], got {passive_step_weight}"
+            )
 
         self.min_loop_len = int(min_loop_len)
         self.arg_change_threshold = float(arg_change_threshold)
         self.pivot_weight = float(pivot_weight)
         self.loop_exit_weight = float(loop_exit_weight)
         self.recovery_weight = float(recovery_weight)
+        self.passive_step_weight = float(passive_step_weight)
 
     def score(self, ctx: TraceContext) -> np.ndarray:
         """Compute error-pivot and loop-exit scores across all steps."""
@@ -116,6 +123,11 @@ class LoopAndPivotScorer(BaseScorer):
                 continue
 
             if has_pending_error and (step.kind == "tool_call" or step.tool_name):
+                if (
+                    is_passive_tool_step(step.tool_name, step.tool_args)
+                    and self.passive_step_weight < 1.0
+                ):
+                    continue
                 cur_args = _arg_value_tokens(step.tool_args)
                 if step.tool_name != pending_err_tool:
                     pivot_scores[i] = self.pivot_weight
@@ -139,7 +151,10 @@ class LoopAndPivotScorer(BaseScorer):
                 exit_idx = run_indices[-1]
                 if steps[exit_idx].status != "error":
                     strength = min(1.0, float(len(run_indices)) / 3.0)
-                    loop_scores[exit_idx] = self.loop_exit_weight * strength
+                    score = self.loop_exit_weight * strength
+                    if is_passive_tool_step(run_tool, steps[exit_idx].tool_args):
+                        score *= self.passive_step_weight
+                    loop_scores[exit_idx] = score
 
         for i, step in enumerate(steps):
             if step.kind == "thought" or not step.tool_name:

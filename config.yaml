@@ -8,6 +8,7 @@ presets:
       prominence: 0.08
       normalization: minmax
       include_edges: true
+      dedup_similarity_threshold: 0.88
     scorers:
       - name: semantic_boundary
         weight: 0.50
@@ -38,6 +39,7 @@ presets:
       prominence: 0.08
       normalization: minmax
       include_edges: true
+      dedup_similarity_threshold: 0.88
     scorers:
       - name: semantic_boundary
         weight: 0.35
@@ -71,16 +73,23 @@ presets:
   tools_only:
     pipeline:
       peak_distance: 2
-      min_score: 0.35
+      min_score: 0.30
       prominence: 0.05
       normalization: minmax
       include_edges: true
       kind_aware_weights: true
+      error_step_penalty: 0.35
+      dedup_similarity_threshold: 0.87
+      min_peaks: 3
+      min_peak_score_floor: 0.18
     scorers:
       - name: phase_transition
         weight: 0.35
         params:
           entry_score: 0.25
+          passive_step_weight: 0.20
+          url_shift_score: 0.55
+          terminal_action_boost: 0.65
       - name: data_flow
         weight: 0.25
         params:
@@ -93,6 +102,7 @@ presets:
           arg_change_threshold: 0.40
           pivot_weight: 1.0
           loop_exit_weight: 0.50
+          passive_step_weight: 0.20
       - name: semantic_boundary
         weight: 0.20
         params:
@@ -105,11 +115,15 @@ presets:
   hybrid:
     pipeline:
       peak_distance: 2
-      min_score: 0.65
-      prominence: 0.10
+      min_score: 0.62
+      prominence: 0.08
       normalization: minmax
       include_edges: true
       kind_aware_weights: true
+      error_step_penalty: 0.35
+      dedup_similarity_threshold: 0.86
+      min_peaks: 3
+      min_peak_score_floor: 0.30
     scorers:
       - name: semantic_boundary
         weight: 0.25
@@ -136,6 +150,9 @@ presets:
         weight: 0.15
         params:
           entry_score: 0.25
+          passive_step_weight: 0.20
+          url_shift_score: 0.55
+          terminal_action_boost: 0.65
       - name: data_flow
         weight: 0.15
         params:
@@ -148,3 +165,4 @@ presets:
           arg_change_threshold: 0.40
           pivot_weight: 1.0
           loop_exit_weight: 0.50
+          passive_step_weight: 0.20

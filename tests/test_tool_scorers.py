@@ -315,3 +315,60 @@ def test_structural_shift_damps_leadins_and_short_fillers() -> None:
     assert scores[3] > scores[1]
     assert scores[3] > scores[2]
 
+
+def test_phase_transition_damps_passive_and_detects_url_and_shell_redirect_and_terminal() -> None:
+    steps = [
+        TraceStep(kind="tool_call", tool_name="browser_navigate", tool_args={"url": "https://example.com/home"}),
+        TraceStep(kind="tool_call", tool_name="browser_click", tool_args={"ref": "btn1"}),
+        TraceStep(kind="tool_call", tool_name="browser_snapshot", tool_args={}),
+        TraceStep(kind="tool_call", tool_name="scroll_down", tool_args={"pixels": 300}),
+        TraceStep(kind="tool_call", tool_name="browser_navigate", tool_args={"url": "https://hn.algolia.com/"}),
+        TraceStep(kind="tool_call", tool_name="terminal", tool_args={"command": "pwd"}),
+        TraceStep(kind="tool_call", tool_name="terminal", tool_args={"command": "git show HEAD:a.py > /tmp/old.py && diff /tmp/old.py a.py"}),
+        TraceStep(kind="tool_call", tool_name="terminal", tool_args={"command": "git clone https://github.com/org/repo"}),
+        TraceStep(kind="tool_call", tool_name="edit_file", tool_args={"path": "a.py"}),
+        TraceStep(kind="tool_call", tool_name="submit", tool_args={}),
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scorer = PhaseTransitionScorer(
+        entry_score=0.25,
+        passive_step_weight=0.20,
+        url_shift_score=0.55,
+        terminal_action_boost=0.65,
+    )
+    scores = scorer.score(ctx)
+
+    # browser_snapshot & scroll_down are passive (damped) and do NOT steal mutate->explore from step 4
+    assert scores[2] < 0.25
+    assert scores[3] < 0.25
+    # step 4 is both mutate->explore (0.65) AND cross-domain url shift (>= 0.55)
+    assert scores[4] >= 0.55
+    # step 5 pwd is passive (damped)
+    assert scores[5] == 0.0  # explore->explore passive stays 0
+    # step 6 (git show > /tmp/old.py) and step 7 (git clone) classify as mutate;
+    # step 8 (last non-passive mutate edit_file) and step 9 (submit) get terminal_action_boost
+    assert scores[6] >= 0.90  # explore -> mutate
+    assert scores[8] >= 0.65
+    assert scores[9] >= 0.85
+
+
+def test_loop_and_pivot_ignores_passive_after_error_and_damps_passive_loops() -> None:
+    steps = [
+        TraceStep(kind="tool_call", tool_name="scroll_down", tool_args={"amount": 1}),
+        TraceStep(kind="tool_call", tool_name="scroll_down", tool_args={"amount": 2}),
+        TraceStep(kind="tool_call", tool_name="scroll_down", tool_args={"amount": 3}),
+        TraceStep(kind="tool_call", tool_name="browser_click", tool_args={"ref": "missing"}, status="error"),
+        TraceStep(kind="tool_call", tool_name="browser_snapshot", tool_args={}),
+        TraceStep(kind="tool_call", tool_name="browser_navigate", tool_args={"url": "https://example.com/search"}),
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scorer = LoopAndPivotScorer(passive_step_weight=0.20, loop_exit_weight=0.50)
+    scores = scorer.score(ctx)
+
+    # Passive loop exit at step 2 gets damped (0.50 * 1.0 * 0.20 = 0.10)
+    assert scores[2] == pytest.approx(0.10)
+    # Step 4 (browser_snapshot) after error must NOT consume pending error
+    assert scores[4] == 0.0
+    # Step 5 (browser_navigate) gets full pivot credit
+    assert scores[5] == pytest.approx(1.0)
+

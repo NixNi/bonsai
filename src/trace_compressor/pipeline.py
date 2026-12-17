@@ -11,6 +11,7 @@ import yaml
 from scipy.signal import find_peaks
 
 from .context import TraceContext
+from .embeddings import l2_normalize_rows
 from .scorers import (
     BaseScorer,
     GraphCentralityScorer,
@@ -66,6 +67,10 @@ class DecisionPipeline:
         normalization: Literal["minmax", "zscore"] = "minmax",
         include_edges: bool = True,
         kind_aware_weights: bool = True,
+        dedup_similarity_threshold: float | None = None,
+        error_step_penalty: float = 1.0,
+        min_peaks: int = 0,
+        min_peak_score_floor: float = 0.15,
     ) -> None:
         if peak_distance < 1:
             raise ValueError(f"peak_distance must be >= 1, got {peak_distance}")
@@ -77,6 +82,23 @@ class DecisionPipeline:
             raise ValueError(
                 f"normalization must be 'minmax' or 'zscore', got {normalization!r}"
             )
+        if dedup_similarity_threshold is not None and not (
+            0.0 < dedup_similarity_threshold <= 1.0
+        ):
+            raise ValueError(
+                "dedup_similarity_threshold must be in (0, 1], "
+                f"got {dedup_similarity_threshold}"
+            )
+        if not 0.0 <= error_step_penalty <= 1.0:
+            raise ValueError(
+                f"error_step_penalty must be in [0, 1], got {error_step_penalty}"
+            )
+        if min_peaks < 0:
+            raise ValueError(f"min_peaks must be >= 0, got {min_peaks}")
+        if not 0.0 <= min_peak_score_floor <= 1.0:
+            raise ValueError(
+                f"min_peak_score_floor must be in [0, 1], got {min_peak_score_floor}"
+            )
 
         self.peak_distance = int(peak_distance)
         self.min_score = float(min_score)
@@ -84,6 +106,14 @@ class DecisionPipeline:
         self.normalization: Literal["minmax", "zscore"] = normalization
         self.include_edges = bool(include_edges)
         self.kind_aware_weights = bool(kind_aware_weights)
+        self.dedup_similarity_threshold = (
+            float(dedup_similarity_threshold)
+            if dedup_similarity_threshold is not None
+            else None
+        )
+        self.error_step_penalty = float(error_step_penalty)
+        self.min_peaks = int(min_peaks)
+        self.min_peak_score_floor = float(min_peak_score_floor)
 
     def aggregate(
         self,
@@ -92,6 +122,7 @@ class DecisionPipeline:
         *,
         step_kinds: Sequence[str] | None = None,
         scorer_kinds: dict[str, frozenset[str] | None] | None = None,
+        step_statuses: Sequence[str | None] | None = None,
     ) -> tuple[dict[str, np.ndarray], np.ndarray]:
         """Normalize module outputs into [0, 1] and compute weighted ensemble scores."""
         if not raw_scores:
@@ -150,34 +181,41 @@ class DecisionPipeline:
                             combined[group_mask] = normalize_scores(
                                 sub, method=self.normalization
                             )
+        else:
+            for name, scores in raw_scores.items():
+                normed = normalize_scores(scores, method=self.normalization)
+                breakdown[name] = normed
+                combined += float(weights[name]) * normed
 
-            return breakdown, np.clip(combined, 0.0, 1.0)
+            combined /= total_weight
 
-        for name, scores in raw_scores.items():
-            normed = normalize_scores(scores, method=self.normalization)
-            breakdown[name] = normed
-            combined += float(weights[name]) * normed
+        if self.error_step_penalty < 1.0 and step_statuses is not None:
+            err_mask = np.array([st == "error" for st in step_statuses], dtype=bool)
+            if np.any(err_mask):
+                combined[err_mask] *= self.error_step_penalty
 
-        combined /= total_weight
         return breakdown, np.clip(combined, 0.0, 1.0)
 
-    def select_peaks(self, combined_scores: np.ndarray) -> np.ndarray:
-        """Select non-overlapping local peak indices via ``scipy.signal.find_peaks``."""
-        arr = np.asarray(combined_scores, dtype=np.float64)
+    def _find_local_peaks(
+        self,
+        arr: np.ndarray,
+        height: float,
+        prominence: float | None,
+    ) -> np.ndarray:
         n = arr.shape[0]
         if n == 0:
             return np.empty(0, dtype=np.intp)
         if n == 1:
-            if float(arr[0]) >= self.min_score:
+            if float(arr[0]) >= height:
                 return np.array([0], dtype=np.intp)
             return np.empty(0, dtype=np.intp)
 
         peak_kwargs: dict[str, Any] = {
             "distance": self.peak_distance,
-            "height": self.min_score,
+            "height": height,
         }
-        if self.prominence is not None:
-            peak_kwargs["prominence"] = self.prominence
+        if prominence is not None:
+            peak_kwargs["prominence"] = prominence
 
         if self.include_edges:
             pad_val = float(np.min(arr)) - 1e-9
@@ -187,6 +225,91 @@ class DecisionPipeline:
 
         peaks, _ = find_peaks(arr, **peak_kwargs)
         return np.asarray(peaks, dtype=np.intp)
+
+    def _deduplicate_peaks(
+        self,
+        candidates: np.ndarray,
+        arr: np.ndarray,
+        norm_embs: np.ndarray | None,
+    ) -> np.ndarray:
+        if (
+            self.dedup_similarity_threshold is None
+            or norm_embs is None
+            or len(candidates) <= 1
+        ):
+            return candidates
+
+        order = np.argsort(-arr[candidates], kind="stable")
+        kept: list[int] = []
+        for pos in order.tolist():
+            idx = int(candidates[pos])
+            if all(
+                float(np.dot(norm_embs[idx], norm_embs[k]))
+                < self.dedup_similarity_threshold
+                for k in kept
+            ):
+                kept.append(idx)
+        return np.sort(np.asarray(kept, dtype=np.intp))
+
+    def select_peaks(
+        self,
+        combined_scores: np.ndarray,
+        *,
+        embeddings: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Select non-overlapping, optionally semantically deduplicated local peak indices."""
+        arr = np.asarray(combined_scores, dtype=np.float64)
+        n = arr.shape[0]
+        if n == 0:
+            return np.empty(0, dtype=np.intp)
+
+        norm_embs: np.ndarray | None = None
+        if (
+            embeddings is not None
+            and embeddings.ndim == 2
+            and embeddings.shape[0] == n
+        ):
+            norm_embs = l2_normalize_rows(embeddings)
+
+        selected = self._deduplicate_peaks(
+            self._find_local_peaks(arr, self.min_score, self.prominence),
+            arr,
+            norm_embs,
+        )
+
+        target = min(self.min_peaks, n)
+        if self.min_peaks > 0 and len(selected) < target:
+            floor = min(self.min_score, self.min_peak_score_floor)
+            relaxed_prom = (
+                self.prominence * 0.5 if self.prominence is not None else None
+            )
+            relaxed = self._find_local_peaks(arr, floor, relaxed_prom)
+            order = np.argsort(-arr[relaxed], kind="stable")
+            kept = [int(x) for x in selected.tolist()]
+            kept_set = set(kept)
+            for pos in order.tolist():
+                cand = int(relaxed[pos])
+                if cand in kept_set:
+                    continue
+                if any(abs(cand - k) < self.peak_distance for k in kept):
+                    continue
+                if (
+                    norm_embs is not None
+                    and self.dedup_similarity_threshold is not None
+                    and any(
+                        float(np.dot(norm_embs[cand], norm_embs[k]))
+                        >= self.dedup_similarity_threshold
+                        for k in kept
+                    )
+                ):
+                    continue
+                kept.append(cand)
+                kept_set.add(cand)
+                if len(kept) >= target:
+                    break
+            return np.sort(np.asarray(kept, dtype=np.intp))
+
+        return selected
 
 
 class TraceCompressor:
@@ -202,6 +325,10 @@ class TraceCompressor:
         normalization: Literal["minmax", "zscore"] = "minmax",
         include_edges: bool = True,
         kind_aware_weights: bool = True,
+        dedup_similarity_threshold: float | None = None,
+        error_step_penalty: float = 1.0,
+        min_peaks: int = 0,
+        min_peak_score_floor: float = 0.15,
         splitter: Callable[[str], list[str]] | None = None,
     ) -> None:
         self._scorers: dict[str, tuple[BaseScorer, float]] = {}
@@ -213,6 +340,10 @@ class TraceCompressor:
             normalization=normalization,
             include_edges=include_edges,
             kind_aware_weights=kind_aware_weights,
+            dedup_similarity_threshold=dedup_similarity_threshold,
+            error_step_penalty=error_step_penalty,
+            min_peaks=min_peaks,
+            min_peak_score_floor=min_peak_score_floor,
         )
 
         initial = (
@@ -349,7 +480,22 @@ class TraceCompressor:
             normalization=pipeline_cfg.get("normalization", "minmax"),
             include_edges=pipeline_cfg.get("include_edges", True),
             kind_aware_weights=pipeline_cfg.get("kind_aware_weights", True),
+            dedup_similarity_threshold=pipeline_cfg.get(
+                "dedup_similarity_threshold", None
+            ),
+            error_step_penalty=pipeline_cfg.get("error_step_penalty", 1.0),
+            min_peaks=pipeline_cfg.get("min_peaks", 0),
+            min_peak_score_floor=pipeline_cfg.get("min_peak_score_floor", 0.15),
         )
+
+    def _get_cached_embeddings(self, ctx: TraceContext) -> np.ndarray | None:
+        for scorer, _ in self._scorers.values():
+            key = getattr(scorer, "embedding_cache_key", None)
+            if isinstance(key, str) and ctx.has(key):
+                arr = np.asarray(ctx.get(key), dtype=np.float64)
+                if arr.ndim == 2 and arr.shape[0] == ctx.num_steps:
+                    return arr
+        return None
 
     def _coerce_document(
         self,
@@ -416,6 +562,7 @@ class TraceCompressor:
             weights[name] = weight
 
         step_kinds = [step.kind for step in doc.steps]
+        step_statuses = [step.status for step in doc.steps]
         scorer_kinds = {
             name: getattr(scorer, "supported_kinds", None)
             for name, (scorer, _) in self._scorers.items()
@@ -425,8 +572,13 @@ class TraceCompressor:
             weights,
             step_kinds=step_kinds,
             scorer_kinds=scorer_kinds,
+            step_statuses=step_statuses,
         )
-        peak_indices = self.pipeline.select_peaks(combined_scores)
+        cached_embeddings = self._get_cached_embeddings(ctx)
+        peak_indices = self.pipeline.select_peaks(
+            combined_scores,
+            embeddings=cached_embeddings,
+        )
 
         decision_points: list[DecisionPoint] = []
         for idx_raw in peak_indices.tolist():

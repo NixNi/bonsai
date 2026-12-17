@@ -152,3 +152,74 @@ def test_empty_and_single_step_compression() -> None:
     assert single_res.total_steps == 1
     assert len(single_res.decision_points) == 1
     assert single_res.decision_points[0].step_index == 0
+
+
+def test_pipeline_semantic_deduplication() -> None:
+    pipeline = DecisionPipeline(
+        peak_distance=2,
+        min_score=0.5,
+        prominence=0.05,
+        dedup_similarity_threshold=0.88,
+    )
+    scores = np.array([0.80, 0.10, 0.90, 0.10, 0.85, 0.10, 0.70])
+    # Steps 0 and 4 share near-identical embeddings; step 2 is orthogonal; step 6 is orthogonal
+    embs = np.array(
+        [
+            [1.0, 0.0, 0.0],
+            [0.5, 0.5, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.5, 0.5, 0.0],
+            [0.99, 0.10, 0.0],  # cos with step 0 = ~0.995; lower score than 0? no, higher (0.85 > 0.80)
+            [0.5, 0.5, 0.0],
+            [0.0, 0.0, 1.0],
+        ]
+    )
+    peaks = pipeline.select_peaks(scores, embeddings=embs)
+    # Step 4 (0.85) beats step 0 (0.80) within same semantic cluster; 2 and 6 stay
+    assert peaks.tolist() == [2, 4, 6]
+
+
+def test_pipeline_error_step_penalty() -> None:
+    pipeline = DecisionPipeline(
+        peak_distance=2,
+        min_score=0.5,
+        error_step_penalty=0.35,
+    )
+    raw = {"mock": np.array([0.1, 1.0, 0.2, 0.8])}
+    _, combined = pipeline.aggregate(
+        raw,
+        {"mock": 1.0},
+        step_statuses=["ok", "error", "ok", "ok"],
+    )
+    assert combined[1] == pytest.approx(0.35)
+    assert combined[3] > 0.7
+    peaks = pipeline.select_peaks(combined)
+    assert 1 not in peaks.tolist()
+    assert 3 in peaks.tolist()
+
+
+def test_pipeline_min_peaks_fallback_respects_floor_and_dedup() -> None:
+    pipeline = DecisionPipeline(
+        peak_distance=2,
+        min_score=0.70,
+        prominence=0.06,
+        dedup_similarity_threshold=0.88,
+        min_peaks=3,
+        min_peak_score_floor=0.20,
+    )
+    # Only index 6 exceeds min_score=0.70; 0 (0.40) and 3 (0.30) are above floor=0.20
+    # Index 5 (0.35) is a duplicate of 6 by embedding & within peak_distance, index 2 (0.25) is dup of 0
+    scores = np.array([0.40, 0.05, 0.25, 0.30, 0.05, 0.35, 1.0])
+    embs = np.array(
+        [
+            [1.0, 0.0, 0.0],
+            [0.2, 0.2, 0.2],
+            [1.0, 0.0, 0.0],  # duplicate of 0
+            [0.0, 1.0, 0.0],
+            [0.2, 0.2, 0.2],
+            [0.0, 0.0, 1.0],  # within peak_distance=2 of index 6
+            [0.0, 0.0, 1.0],
+        ]
+    )
+    peaks = pipeline.select_peaks(scores, embeddings=embs)
+    assert peaks.tolist() == [0, 3, 6]
