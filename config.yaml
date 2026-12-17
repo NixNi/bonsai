@@ -1,0 +1,69 @@
+default_preset: fast
+
+presets:
+  fast:
+    pipeline:
+      peak_distance: 2
+      min_score: 0.55
+      prominence: 0.08
+      normalization: minmax
+      include_edges: true
+    scorers:
+      - name: semantic_boundary
+        weight: 0.50
+        params:
+          model_name: cointegrated/rubert-tiny2
+          window_size: 2
+          use_depth_score: true
+          depth_weight: 0.60
+          device: cpu
+      - name: graph_centrality
+        weight: 0.30
+        params:
+          model_name: cointegrated/rubert-tiny2
+          similarity_threshold: 0.20
+          damping: 0.85
+          continuous: true
+          device: cpu
+      - name: structural_shift
+        weight: 0.20
+        params:
+          window_size: 3
+          shift_weight: 0.60
+
+  accurate:
+    pipeline:
+      peak_distance: 2
+      min_score: 0.55
+      prominence: 0.08
+      normalization: minmax
+      include_edges: true
+    scorers:
+      - name: semantic_boundary
+        weight: 0.35
+        params:
+          model_name: intfloat/multilingual-e5-small
+          text_prefix: "passage: "
+          window_size: 2
+          use_depth_score: true
+          depth_weight: 0.60
+      - name: graph_centrality
+        weight: 0.20
+        params:
+          model_name: intfloat/multilingual-e5-small
+          text_prefix: "passage: "
+          similarity_threshold: 0.25
+          damping: 0.85
+          continuous: true
+      - name: nli_decision
+        weight: 0.30
+        params:
+          model_name: MoritzLaurer/mDeBERTa-v3-base-mnli-xnli
+          hypothesis: "This statement makes a decision, draws a conclusion, or changes direction."
+          score_mode: entailment
+          batch_size: 16
+      - name: structural_shift
+        weight: 0.15
+        params:
+          window_size: 3
+          shift_weight: 0.60

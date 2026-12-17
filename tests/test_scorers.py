@@ -1,0 +1,123 @@
+"""Unit tests for all four scorer plugins."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from trace_compressor import (
+    GraphCentralityScorer,
+    NLIDecisionScorer,
+    SemanticBoundaryScorer,
+    StructuralShiftScorer,
+    TraceContext,
+    TraceDocument,
+)
+from trace_compressor.scorers.nli import resolve_nli_label_indices
+
+from .conftest import MockEmbedder, MockNLIPredictor
+
+
+def test_semantic_boundary_scorer_peaks_at_topic_shift(
+    mock_embedder: MockEmbedder,
+) -> None:
+    steps = [
+        "[topic_a] Analyzing database schema.",
+        "[topic_a] Checking foreign keys.",
+        "[topic_a] Inspecting migration history.",
+        "[topic_b] Pivoting to HTTP cache headers.",
+        "[topic_b] Configuring ETag validation.",
+        "[topic_b] Verifying CDN cache control.",
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scorer = SemanticBoundaryScorer(embedder=mock_embedder, window_size=2)
+    scores = scorer.score(ctx)
+
+    assert scores.shape == (6,)
+    assert scores[-1] == 0.0
+    # Step 2 is immediately before the topic_a -> topic_b boundary at step 3
+    assert int(np.argmax(scores)) == 2
+
+
+def test_semantic_boundary_edge_cases(mock_embedder: MockEmbedder) -> None:
+    scorer = SemanticBoundaryScorer(embedder=mock_embedder)
+    assert scorer.score(TraceContext(TraceDocument.from_steps([]))).shape == (0,)
+    single = scorer.score(TraceContext(TraceDocument.from_steps(["Only step."])))
+    assert single.tolist() == [1.0]
+
+
+def test_graph_centrality_scorer_highlights_central_summary(
+    mock_embedder: MockEmbedder,
+) -> None:
+    steps = [
+        "[topic_a] Checking memory allocation.",
+        "[topic_b] Checking network latency.",
+        "[topic_c] Checking disk I/O throughput.",
+        "[hub] Overall system bottleneck combines memory, network, and disk I/O.",
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scorer = GraphCentralityScorer(
+        embedder=mock_embedder,
+        similarity_threshold=0.1,
+        continuous=True,
+    )
+    scores = scorer.score(ctx)
+
+    assert scores.shape == (4,)
+    assert pytest.approx(float(np.sum(scores)), rel=1e-5) == 1.0
+    assert int(np.argmax(scores)) == 3
+
+
+def test_structural_shift_scorer_without_keywords() -> None:
+    steps = [
+        (
+            "Maybe we could try adjusting the batch size, or perhaps inspect the "
+            "learning rate schedule, wait what about warmup?"
+        ),
+        (
+            "Could it also be related to gradient clipping, or is the optimizer "
+            "state corrupted somehow...?"
+        ),
+        "Use AdamW with warmup.",
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scorer = StructuralShiftScorer(window_size=2, shift_weight=0.6)
+    scores = scorer.score(ctx)
+
+    assert scores.shape == (3,)
+    # Step 2 transitions from long uncertain/interrogative prose to a crisp assertion
+    assert int(np.argmax(scores)) == 2
+    assert scores[2] > scores[0]
+    assert scores[2] > scores[1]
+
+
+def test_nli_decision_scorer_with_mock_and_label_resolution(
+    mock_nli_predictor: MockNLIPredictor,
+) -> None:
+    steps = [
+        "Exploring initial options.",
+        "[PIVOT] Abandoning approach A in favor of B.",
+        "Checking edge cases.",
+        "[DECISION] Final architecture uses event sourcing.",
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scorer = NLIDecisionScorer(predictor=mock_nli_predictor)
+
+    first = scorer.score(ctx)
+    second = scorer.score(ctx)
+
+    assert mock_nli_predictor.call_count == 1  # cached in TraceContext
+    assert np.allclose(first, second)
+    assert first[3] == pytest.approx(0.92)
+    assert first[1] == pytest.approx(0.85)
+    assert first[0] < first[1] < first[3]
+
+    entail_idx, contra_idx = resolve_nli_label_indices(
+        {0: "ENTAILMENT", 1: "NEUTRAL", 2: "CONTRADICTION"}
+    )
+    assert (entail_idx, contra_idx) == (0, 2)
+
+    entail_idx2, contra_idx2 = resolve_nli_label_indices(
+        {0: "contradiction", 1: "neutral", 2: "entailment"}
+    )
+    assert (entail_idx2, contra_idx2) == (2, 0)

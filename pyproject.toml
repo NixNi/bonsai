@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trace-compressor"
+version = "0.1.0"
+description = "Local modular library for compressing LLM reasoning traces into key decision points."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "pyyaml>=6.0",
+    "sentence-transformers>=2.7",
+]
+
+[project.optional-dependencies]
+nli = [
+    "transformers>=4.40",
+    "torch>=2.1",
+    "sentencepiece>=0.2",
+    "protobuf>=4.25",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+]
+all = [
+    "trace-compressor[nli,dev]",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trace_compressor"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

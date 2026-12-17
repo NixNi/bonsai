@@ -1,0 +1,42 @@
+"""Modular local library for compressing LLM reasoning traces into Decision Points."""
+
+from .context import TraceContext
+from .embeddings import EmbedderProtocol, SentenceTransformerEmbedder
+from .pipeline import DecisionPipeline, TraceCompressor, normalize_scores
+from .scorers import (
+    SCORER_REGISTRY,
+    BaseScorer,
+    GraphCentralityScorer,
+    NLIDecisionScorer,
+    SemanticBoundaryScorer,
+    StructuralShiftScorer,
+    create_scorer,
+    register_scorer,
+)
+from .splitter import split_trace_text
+from .types import CompressionResult, DecisionPoint, TraceDocument, TraceStep
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "__version__",
+    "TraceStep",
+    "TraceDocument",
+    "DecisionPoint",
+    "CompressionResult",
+    "TraceContext",
+    "BaseScorer",
+    "SCORER_REGISTRY",
+    "register_scorer",
+    "create_scorer",
+    "SemanticBoundaryScorer",
+    "GraphCentralityScorer",
+    "NLIDecisionScorer",
+    "StructuralShiftScorer",
+    "DecisionPipeline",
+    "TraceCompressor",
+    "normalize_scores",
+    "split_trace_text",
+    "EmbedderProtocol",
+    "SentenceTransformerEmbedder",
+]

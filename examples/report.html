@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TraceCompressor — Демонстрация сжатия трейсов рассуждений</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #162033;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --gold: #f59e0b;
+      --gold-soft: rgba(245, 158, 11, 0.16);
+      --green: #34d399;
+      --purple: #a78bfa;
+      --pink: #f472b6;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 24px 20px 48px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      margin-bottom: 20px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .kpi-value {
+      font-size: 20px;
+      font-weight: 700;
+      margin-top: 2px;
+      color: #f8fafc;
+    }
+    .kpi-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .tab-btn {
+      background: var(--panel);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 14px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { color: var(--text); border-color: var(--accent); }
+    .tab-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+    }
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--text);
+      font-family: var(--mono);
+    }
+    .badge.gold {
+      background: var(--gold-soft);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fcd34d;
+    }
+    .badge.accent {
+      background: var(--accent-soft);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: var(--accent);
+    }
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-top: 8px;
+    }
+    .control-item label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .control-item label span.val {
+      color: var(--text);
+      font-family: var(--mono);
+      font-weight: 600;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .btn {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: var(--accent); color: var(--accent); }
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.15fr 0.95fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .two-col { grid-template-columns: 1fr; }
+    }
+    .step-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .step-item {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--border);
+      border-radius: 9px;
+      padding: 11px 13px;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .step-item.is-peak {
+      background: rgba(245, 158, 11, 0.08);
+      border-color: rgba(245, 158, 11, 0.45);
+      border-left: 4px solid var(--gold);
+    }
+    .step-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .step-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .step-text {
+      font-size: 14px;
+      color: #f1f5f9;
+      margin-bottom: 8px;
+    }
+    .mini-bars {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .mini-bar-wrap { font-size: 11px; color: var(--muted); }
+    .mini-bar-row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 2px;
+      font-family: var(--mono);
+    }
+    .bar-track {
+      height: 5px;
+      border-radius: 99px;
+      background: #0f172a;
+      overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 99px; }
+    .dp-card {
+      background: rgba(56, 189, 248, 0.07);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      border-radius: 9px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .subtabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .subtab-btn {
+      background: var(--panel-alt);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .subtab-btn.active {
+      color: var(--accent);
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    pre.code-box {
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #cbd5e1;
+      overflow-x: auto;
+      max-height: 440px;
+      margin: 0;
+      white-space: pre-wrap;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .ablation-box {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 9px;
+      border: 1px dashed rgba(167, 139, 250, 0.5);
+      background: rgba(167, 139, 250, 0.06);
+    }
+    svg.chart { width: 100%; height: 240px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>TraceCompressor — Сжатие трейсов рассуждений в Decision Points</h1>
+        <p class="subtitle">
+          Локальный плагинный пайплайн без больших LLM:
+          <code>SemanticBoundaryScorer</code> + <code>GraphCentralityScorer</code> +
+          <code>StructuralShiftScorer</code>
+        </p>
+      </div>
+      <div id="header-badges" class="step-meta"></div>
+    </header>
+
+    <section class="kpi-grid" id="kpi-grid"></section>
+    <nav class="tabs" id="trace-tabs"></nav>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title" id="case-title"></h2>
+          <div class="subtitle" id="case-subtitle"></div>
+        </div>
+        <div class="step-meta" id="case-badges"></div>
+      </div>
+      <div id="chart-container"></div>
+      <div class="legend">
+        <span class="legend-item">
+          <span class="dot" style="background:#f8fafc"></span> Combined Score
+        </span>
+        <span class="legend-item">
+          <span class="dot" style="background:#38bdf8"></span> Semantic Boundary
+        </span>
+        <span class="legend-item">
+          <span class="dot" style="background:#34d399"></span> Graph Centrality
+        </span>
+        <span class="legend-item">
+          <span class="dot" style="background:#a78bfa"></span> Structural Shift
+        </span>
+        <span class="legend-item">
+          <span class="dot" style="background:#f59e0b"></span> Выбранный Decision Point (★)
+        </span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">
+            Интерактивный тюнинг весов и порогов (live-пересчет на клиенте)
+          </h3>
+          <div class="subtitle" id="tuning-status"></div>
+        </div>
+        <button class="btn" id="reset-btn">Сбросить к preset «fast»</button>
+      </div>
+      <div class="controls-grid">
+        <div class="control-item">
+          <label>min_score <span class="val" id="val-min-score"></span></label>
+          <input type="range" id="ctrl-min-score" min="0.20" max="0.90" step="0.01" />
+        </div>
+        <div class="control-item">
+          <label>peak_distance <span class="val" id="val-peak-dist"></span></label>
+          <input type="range" id="ctrl-peak-dist" min="1" max="5" step="1" />
+        </div>
+        <div class="control-item">
+          <label>weight: semantic_boundary <span class="val" id="val-w-sem"></span></label>
+          <input type="range" id="ctrl-w-sem" min="0" max="1" step="0.05" />
+        </div>
+        <div class="control-item">
+          <label>weight: graph_centrality <span class="val" id="val-w-graph"></span></label>
+          <input type="range" id="ctrl-w-graph" min="0" max="1" step="0.05" />
+        </div>
+        <div class="control-item">
+          <label>weight: structural_shift <span class="val" id="val-w-struct"></span></label>
+          <input type="range" id="ctrl-w-struct" min="0" max="1" step="0.05" />
+        </div>
+      </div>
+    </section>
+
+    <div class="two-col">
+      <section class="card">
+        <div class="card-header">
+          <h3 class="card-title">Исходный трейс по шагам</h3>
+          <span class="badge" id="steps-count-badge"></span>
+        </div>
+        <div class="step-list" id="steps-list"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h3 class="card-title">Результат сжатия и экспорт</h3>
+          <button class="btn" id="copy-btn">Копировать вывод</button>
+        </div>
+        <div class="subtabs">
+          <button class="subtab-btn active" data-view="cards">Decision Points</button>
+          <button class="subtab-btn" data-view="markdown">.to_markdown()</button>
+          <button class="subtab-btn" data-view="json">.to_json()</button>
+        </div>
+        <div id="output-panel"></div>
+        <div id="ablation-panel"></div>
+      </section>
+    </div>
+  </div>
+
+  <script id="report-data" type="application/json">{"meta": {"preset": "fast", "model": "cointegrated/rubert-tiny2", "warmup_ms": 4578.2, "pipeline": {"peak_distance": 2, "min_score": 0.55, "prominence": 0.08, "normalization": "minmax", "include_edges": true}, "weights": {"semantic_boundary": 0.5, "graph_centrality": 0.3, "structural_shift": 0.2}}, "cases": [{"key": "ru_debug", "title": "1. RU — Отладка API (PostgreSQL / RabbitMQ)", "subtitle": "Сырой текст (str) • Поиск причины деградации и выбор асинхронного решения", "input_mode": "str", "latency_ms": 10.12, "steps": [{"index": 0, "text": "Пользователь жалуется на рост задержек API в сервисе заказов после утреннего релиза.", "id": null, "metadata": null}, {"index": 1, "text": "Сначала кажется, что проблема связана с нехваткой памяти в контейнерах Kubernetes, но метрики RSS выглядят стабильно?", "id": null, "metadata": null}, {"index": 2, "text": "Может быть, деградировал внешний шлюз оплаты или увеличился размер JSON-ответов?", "id": null, "metadata": null}, {"index": 3, "text": "Давайте посмотрим на профилирование базы данных и пул соединений PostgreSQL: там видны долгие ожидания блокировок на таблице orders.", "id": null, "metadata": null}, {"index": 4, "text": "Оказывается, новая миграция добавила синхронный триггер аудита, который блокирует каждую транзакцию оформления заказа!", "id": null, "metadata": null}, {"index": 5, "text": "Ясно: синхронный триггер аудита в PostgreSQL является главной причиной деградации.", "id": null, "metadata": null}, {"index": 6, "text": "Как можно быстро устранить проблему без потери аудита и без длительного простоя?", "id": null, "metadata": null}, {"index": 7, "text": "Можно перенести запись событий аудита в асинхронную очередь RabbitMQ после коммита, либо переписать триггер на партиционированную таблицу.", "id": null, "metadata": null}, {"index": 8, "text": "Но партиционирование потребует новой миграции и блокировки таблицы на проде, что сейчас слишком рискованно.", "id": null, "metadata": null}, {"index": 9, "text": "Принимаем решение: отключаем синхронный триггер и переносим запись событий аудита в асинхронный воркер через RabbitMQ.", "id": null, "metadata": null}, {"index": 10, "text": "После внедрения этого изменения нужно сразу проверить p99 задержку эндпоинта POST /orders и убедиться в отсутствии потерянных событий.", "id": null, "metadata": null}], "result": {"decision_points": [{"step_index": 0, "text": "Пользователь жалуется на рост задержек API в сервисе заказов после утреннего релиза.", "score": 0.7159400399267418, "module_scores": {"semantic_boundary": 1.0, "graph_centrality": 0.3086854888178682, "structural_shift": 0.6166719664069068}, "metadata": null}, {"step_index": 3, "text": "Давайте посмотрим на профилирование базы данных и пул соединений PostgreSQL: там видны долгие ожидания блокировок на таблице orders.", "score": 0.7266375195618288, "module_scores": {"semantic_boundary": 0.6375432919745065, "graph_centrality": 0.713308878962967, "structural_shift": 0.9693660494284267}, "metadata": null}, {"step_index": 7, "text": "Можно перенести запись событий аудита в асинхронную очередь RabbitMQ после коммита, либо переписать триггер на партиционированную таблицу.", "score": 0.6180349398975147, "module_scores": {"semantic_boundary": 0.3604225454866154, "graph_centrality": 0.9322497184376501, "structural_shift": 0.79074375811456}, "metadata": null}, {"step_index": 9, "text": "Принимаем решение: отключаем синхронный триггер и переносим запись событий аудита в асинхронный воркер через RabbitMQ.", "score": 0.7839875336947213, "module_scores": {"semantic_boundary": 0.654785900412338, "graph_centrality": 1.0, "structural_shift": 0.7829729174427611}, "metadata": null}], "compression_ratio": 0.36363636363636365, "char_compression_ratio": 0.39663865546218485, "total_steps": 11, "total_chars": 1190, "compressed_chars": 472, "combined_scores": [0.7159400399267418, 0.3940328649241175, 0.43458205113573956, 0.7266375195618288, 0.6350142743358282, 0.6791843647117932, 0.5072360874380714, 0.6180349398975147, 0.4992949449569333, 0.7839875336947213, 0.3917484892919947], "breakdown": {"semantic_boundary": [1.0, 0.427964424647474, 0.8312464210312528, 0.6375432919745065, 0.47942107371911896, 0.5458122460895936, 0.701904216650947, 0.3604225454866154, 0.355051362931741, 0.654785900412338, 0.0], "graph_centrality": [0.3086854888178682, 0.6001688420012683, 0.0, 0.713308878962967, 0.6510124582542293, 0.7537749718349159, 0.47451216063669754, 0.9322497184376501, 0.5506297257970288, 1.0, 0.888825930528422], "structural_shift": [0.6166719664069068, 0.0, 0.09479420310056587, 0.9693660494284267, 1.0, 0.9007287505826083, 0.06965165460794266, 0.79074375811456, 0.7829017287597705, 0.7829729174427611, 0.6255035506673408]}}, "markdown": "# Decision Points Summary\n\n- **Selected steps:** 4 / 11 (`compression_ratio=0.36`)\n- **Characters retained:** 472 / 1190 (`char_ratio=0.40`)\n\n1. **[Step 0]** (score=`0.716`; semantic_boundary=1.00, graph_centrality=0.31, structural_shift=0.62)\n   Пользователь жалуется на рост задержек API в сервисе заказов после утреннего релиза.\n\n2. **[Step 3]** (score=`0.727`; semantic_boundary=0.64, graph_centrality=0.71, structural_shift=0.97)\n   Давайте посмотрим на профилирование базы данных и пул соединений PostgreSQL: там видны долгие ожидания блокировок на таблице orders.\n\n3. **[Step 7]** (score=`0.618`; semantic_boundary=0.36, graph_centrality=0.93, structural_shift=0.79)\n   Можно перенести запись событий аудита в асинхронную очередь RabbitMQ после коммита, либо переписать триггер на партиционированную таблицу.\n\n4. **[Step 9]** (score=`0.784`; semantic_boundary=0.65, graph_centrality=1.00, structural_shift=0.78)\n   Принимаем решение: отключаем синхронный триггер и переносим запись событий аудита в асинхронный воркер через RabbitMQ.\n\n## Score Breakdown\n\n| Step | Peak | Combined | semantic_boundary | graph_centrality | structural_shift |\n| --- | --- | --- | --- | --- | --- |\n| 0 | ★ | 0.716 | 1.000 | 0.309 | 0.617 |\n| 1 |  | 0.394 | 0.428 | 0.600 | 0.000 |\n| 2 |  | 0.435 | 0.831 | 0.000 | 0.095 |\n| 3 | ★ | 0.727 | 0.638 | 0.713 | 0.969 |\n| 4 |  | 0.635 | 0.479 | 0.651 | 1.000 |\n| 5 |  | 0.679 | 0.546 | 0.754 | 0.901 |\n| 6 |  | 0.507 | 0.702 | 0.475 | 0.070 |\n| 7 | ★ | 0.618 | 0.360 | 0.932 | 0.791 |\n| 8 |  | 0.499 | 0.355 | 0.551 | 0.783 |\n| 9 | ★ | 0.784 | 0.655 | 1.000 | 0.783 |\n| 10 |  | 0.392 | 0.000 | 0.889 | 0.626 |\n", "json": "{\n  \"decision_points\": [\n    {\n      \"step_index\": 0,\n      \"text\": \"Пользователь жалуется на рост задержек API в сервисе заказов после утреннего релиза.\",\n      \"score\": 0.7159400399267418,\n      \"module_scores\": {\n        \"semantic_boundary\": 1.0,\n        \"graph_centrality\": 0.3086854888178682,\n        \"structural_shift\": 0.6166719664069068\n      },\n      \"metadata\": null\n    },\n    {\n      \"step_index\": 3,\n      \"text\": \"Давайте посмотрим на профилирование базы данных и пул соединений PostgreSQL: там видны долгие ожидания блокировок на таблице orders.\",\n      \"score\": 0.7266375195618288,\n      \"module_scores\": {\n        \"semantic_boundary\": 0.6375432919745065,\n        \"graph_centrality\": 0.713308878962967,\n        \"structural_shift\": 0.9693660494284267\n      },\n      \"metadata\": null\n    },\n    {\n      \"step_index\": 7,\n      \"text\": \"Можно перенести запись событий аудита в асинхронную очередь RabbitMQ после коммита, либо переписать триггер на партиционированную таблицу.\",\n      \"score\": 0.6180349398975147,\n      \"module_scores\": {\n        \"semantic_boundary\": 0.3604225454866154,\n        \"graph_centrality\": 0.9322497184376501,\n        \"structural_shift\": 0.79074375811456\n      },\n      \"metadata\": null\n    },\n    {\n      \"step_index\": 9,\n      \"text\": \"Принимаем решение: отключаем синхронный триггер и переносим запись событий аудита в асинхронный воркер через RabbitMQ.\",\n      \"score\": 0.7839875336947213,\n      \"module_scores\": {\n        \"semantic_boundary\": 0.654785900412338,\n        \"graph_centrality\": 1.0,\n        \"structural_shift\": 0.7829729174427611\n      },\n      \"metadata\": null\n    }\n  ],\n  \"compression_ratio\": 0.36363636363636365,\n  \"char_compression_ratio\": 0.39663865546218485,\n  \"total_steps\": 11,\n  \"total_chars\": 1190,\n  \"compressed_chars\": 472,\n  \"combined_scores\": [\n    0.7159400399267418,\n    0.3940328649241175,\n    0.43458205113573956,\n    0.7266375195618288,\n    0.6350142743358282,\n    0.6791843647117932,\n    0.5072360874380714,\n    0.6180349398975147,\n    0.4992949449569333,\n    0.7839875336947213,\n    0.3917484892919947\n  ],\n  \"breakdown\": {\n    \"semantic_boundary\": [\n      1.0,\n      0.427964424647474,\n      0.8312464210312528,\n      0.6375432919745065,\n      0.47942107371911896,\n      0.5458122460895936,\n      0.701904216650947,\n      0.3604225454866154,\n      0.355051362931741,\n      0.654785900412338,\n      0.0\n    ],\n    \"graph_centrality\": [\n      0.3086854888178682,\n      0.6001688420012683,\n      0.0,\n      0.713308878962967,\n      0.6510124582542293,\n      0.7537749718349159,\n      0.47451216063669754,\n      0.9322497184376501,\n      0.5506297257970288,\n      1.0,\n      0.888825930528422\n    ],\n    \"structural_shift\": [\n      0.6166719664069068,\n      0.0,\n      0.09479420310056587,\n      0.9693660494284267,\n      1.0,\n      0.9007287505826083,\n      0.06965165460794266,\n      0.79074375811456,\n      0.7829017287597705,\n      0.7829729174427611,\n      0.6255035506673408\n    ]\n  }\n}", "ablation": null}, {"key": "en_algo", "title": "2. EN — Algorithmic Design (Subarray Sum = K)", "subtitle": "Сырой текст (str) • Отказ от Sliding Window в пользу Prefix Sum + Hash Map", "input_mode": "str", "latency_ms": 10.01, "steps": [{"index": 0, "text": "We need to find the longest subarray whose sum equals a target k in an array that may contain negative integers.", "id": null, "metadata": null}, {"index": 1, "text": "A sliding window approach usually works for positive numbers, wait — can we shrink the left pointer reliably if negative numbers are present?", "id": null, "metadata": null}, {"index": 2, "text": "No, because adding or removing a negative element breaks monotonicity, so two pointers will miss valid subarrays!", "id": null, "metadata": null}, {"index": 3, "text": "Let us reconsider using prefix sums instead of a sliding window.", "id": null, "metadata": null}, {"index": 4, "text": "If prefix[j] - prefix[i] == k, then the subarray from i + 1 to j has sum k, which means we only need to count how many times (current_prefix - k) appeared earlier.", "id": null, "metadata": null}, {"index": 5, "text": "Storing prefix sum frequencies in a hash map reduces the time complexity from O(N^2) brute force down to O(N) time and O(N) space.", "id": null, "metadata": null}, {"index": 6, "text": "Remember to initialize the hash map with {0: 1} so subarrays starting at index 0 are counted properly.", "id": null, "metadata": null}, {"index": 7, "text": "Final decision: implement the single-pass prefix-sum hash map algorithm in O(N) time and validate with edge cases containing zeros and negative values.", "id": null, "metadata": null}], "result": {"decision_points": [{"step_index": 0, "text": "We need to find the longest subarray whose sum equals a target k in an array that may contain negative integers.", "score": 0.7615638924623699, "module_scores": {"semantic_boundary": 0.811426469294786, "graph_centrality": 0.775384917928598, "structural_shift": 0.6161759121819875}, "metadata": null}, {"step_index": 3, "text": "Let us reconsider using prefix sums instead of a sliding window.", "score": 0.8815636878007713, "module_scores": {"semantic_boundary": 1.0, "graph_centrality": 0.6052122926692378, "structural_shift": 1.0}, "metadata": null}], "compression_ratio": 0.25, "char_compression_ratio": 0.18032786885245902, "total_steps": 8, "total_chars": 976, "compressed_chars": 176, "combined_scores": [0.7615638924623699, 0.5960810362939697, 0.5204780924365778, 0.8815636878007713, 0.688813793127066, 0.5305406050522051, 0.5412360236852191, 0.36068545743138647], "breakdown": {"semantic_boundary": [0.811426469294786, 0.5921620725879393, 0.6599145105398606, 1.0, 0.5687031378135851, 0.570526142192032, 0.7983572850527247, 0.0], "graph_centrality": [0.775384917928598, 1.0, 0.0016298800496251495, 0.6052122926692378, 0.8352618614678459, 0.4291220278116572, 0.0, 0.798327281857617], "structural_shift": [0.6161759121819875, 0.0, 0.9501593657587996, 1.0, 0.7694183288995985, 0.5827046280634599, 0.7102869057942836, 0.6059363643705067]}}, "markdown": "# Decision Points Summary\n\n- **Selected steps:** 2 / 8 (`compression_ratio=0.25`)\n- **Characters retained:** 176 / 976 (`char_ratio=0.18`)\n\n1. **[Step 0]** (score=`0.762`; semantic_boundary=0.81, graph_centrality=0.78, structural_shift=0.62)\n   We need to find the longest subarray whose sum equals a target k in an array that may contain negative integers.\n\n2. **[Step 3]** (score=`0.882`; semantic_boundary=1.00, graph_centrality=0.61, structural_shift=1.00)\n   Let us reconsider using prefix sums instead of a sliding window.\n\n## Score Breakdown\n\n| Step | Peak | Combined | semantic_boundary | graph_centrality | structural_shift |\n| --- | --- | --- | --- | --- | --- |\n| 0 | ★ | 0.762 | 0.811 | 0.775 | 0.616 |\n| 1 |  | 0.596 | 0.592 | 1.000 | 0.000 |\n| 2 |  | 0.520 | 0.660 | 0.002 | 0.950 |\n| 3 | ★ | 0.882 | 1.000 | 0.605 | 1.000 |\n| 4 |  | 0.689 | 0.569 | 0.835 | 0.769 |\n| 5 |  | 0.531 | 0.571 | 0.429 | 0.583 |\n| 6 |  | 0.541 | 0.798 | 0.000 | 0.710 |\n| 7 |  | 0.361 | 0.000 | 0.798 | 0.606 |\n", "json": "{\n  \"decision_points\": [\n    {\n      \"step_index\": 0,\n      \"text\": \"We need to find the longest subarray whose sum equals a target k in an array that may contain negative integers.\",\n      \"score\": 0.7615638924623699,\n      \"module_scores\": {\n        \"semantic_boundary\": 0.811426469294786,\n        \"graph_centrality\": 0.775384917928598,\n        \"structural_shift\": 0.6161759121819875\n      },\n      \"metadata\": null\n    },\n    {\n      \"step_index\": 3,\n      \"text\": \"Let us reconsider using prefix sums instead of a sliding window.\",\n      \"score\": 0.8815636878007713,\n      \"module_scores\": {\n        \"semantic_boundary\": 1.0,\n        \"graph_centrality\": 0.6052122926692378,\n        \"structural_shift\": 1.0\n      },\n      \"metadata\": null\n    }\n  ],\n  \"compression_ratio\": 0.25,\n  \"char_compression_ratio\": 0.18032786885245902,\n  \"total_steps\": 8,\n  \"total_chars\": 976,\n  \"compressed_chars\": 176,\n  \"combined_scores\": [\n    0.7615638924623699,\n    0.5960810362939697,\n    0.5204780924365778,\n    0.8815636878007713,\n    0.688813793127066,\n    0.5305406050522051,\n    0.5412360236852191,\n    0.36068545743138647\n  ],\n  \"breakdown\": {\n    \"semantic_boundary\": [\n      0.811426469294786,\n      0.5921620725879393,\n      0.6599145105398606,\n      1.0,\n      0.5687031378135851,\n      0.570526142192032,\n      0.7983572850527247,\n      0.0\n    ],\n    \"graph_centrality\": [\n      0.775384917928598,\n      1.0,\n      0.0016298800496251495,\n      0.6052122926692378,\n      0.8352618614678459,\n      0.4291220278116572,\n      0.0,\n      0.798327281857617\n    ],\n    \"structural_shift\": [\n      0.6161759121819875,\n      0.0,\n      0.9501593657587996,\n      1.0,\n      0.7694183288995985,\n      0.5827046280634599,\n      0.7102869057942836,\n      0.6059363643705067\n    ]\n  }\n}", "ablation": null}, {"key": "ru_cache", "title": "3. RU — Кэширование каталога (TraceDocument)", "subtitle": "Типизированный TraceDocument • Проброс id и metadata (stage) в DecisionPoint", "input_mode": "TraceDocument", "latency_ms": 6.44, "steps": [{"index": 0, "text": "Нужно снизить нагрузку на каталог товаров при пиковых распродажах, сейчас база выдерживает около 800 RPS.", "id": "t1", "metadata": {"stage": "problem"}}, {"index": 1, "text": "Может быть достаточно просто поднять TTL кэша в Redis с 60 секунд до 15 минут?", "id": "t2", "metadata": {"stage": "hypothesis_1"}}, {"index": 2, "text": "Если просто увеличить TTL, пользователи будут видеть устаревшие цены и остатки после обновления склада...", "id": "t3", "metadata": {"stage": "critique"}}, {"index": 3, "text": "А что если инвалидировать ключи по событиям обновления товара из Kafka через write-through кэш?", "id": "t4", "metadata": {"stage": "hypothesis_2"}}, {"index": 4, "text": "При таком подходе кэш всегда актуален, а чтение остается быстрым даже под нагрузкой 5000 RPS.", "id": "t5", "metadata": {"stage": "analysis"}}, {"index": 5, "text": "Фиксируем архитектуру: оставляем короткий страховочный TTL 5 минут и включаем точечную инвалидацию кэша по событиям Kafka.", "id": "t6", "metadata": {"stage": "decision"}}, {"index": 6, "text": "Дополнительно добавим метрику cache hit ratio и алерт при росте промахов выше 15%.", "id": "t7", "metadata": {"stage": "followup"}}], "result": {"decision_points": [{"step_index": 1, "text": "Может быть достаточно просто поднять TTL кэша в Redis с 60 секунд до 15 минут?", "score": 0.6004934971637129, "module_scores": {"semantic_boundary": 0.6009869943274259, "graph_centrality": 1.0, "structural_shift": 0.0}, "metadata": {"stage": "hypothesis_1"}, "id": "t2"}, {"step_index": 5, "text": "Фиксируем архитектуру: оставляем короткий страховочный TTL 5 минут и включаем точечную инвалидацию кэша по событиям Kafka.", "score": 0.8316026114609882, "module_scores": {"semantic_boundary": 1.0, "graph_centrality": 0.5461601694055997, "structural_shift": 0.8387728031965416}, "metadata": {"stage": "decision"}, "id": "t6"}], "compression_ratio": 0.2857142857142857, "char_compression_ratio": 0.29411764705882354, "total_steps": 7, "total_chars": 680, "compressed_chars": 200, "combined_scores": [0.5637029102011188, 0.6004934971637129, 0.5053896447126227, 0.5592073233041019, 0.6916692265849858, 0.8316026114609882, 0.1559149117348443], "breakdown": {"semantic_boundary": [0.8679639158929252, 0.6009869943274259, 0.48595375383594247, 0.5584686618573675, 0.6354802985795774, 1.0, 0.0], "graph_centrality": [0.0717005464242426, 1.0, 0.7952869615469703, 0.9332433079180609, 0.5797635909839899, 0.5461601694055997, 0.0], "structural_shift": [0.5410539416369176, 0.0, 0.1191333966528019, 0.0, 1.0, 0.8387728031965416, 0.7795745586742215]}}, "markdown": "# Decision Points Summary\n\n- **Selected steps:** 2 / 7 (`compression_ratio=0.29`)\n- **Characters retained:** 200 / 680 (`char_ratio=0.29`)\n\n1. **[Step 1] `t2`** (score=`0.600`; semantic_boundary=0.60, graph_centrality=1.00, structural_shift=0.00)\n   Может быть достаточно просто поднять TTL кэша в Redis с 60 секунд до 15 минут?\n\n2. **[Step 5] `t6`** (score=`0.832`; semantic_boundary=1.00, graph_centrality=0.55, structural_shift=0.84)\n   Фиксируем архитектуру: оставляем короткий страховочный TTL 5 минут и включаем точечную инвалидацию кэша по событиям Kafka.\n\n## Score Breakdown\n\n| Step | Peak | Combined | semantic_boundary | graph_centrality | structural_shift |\n| --- | --- | --- | --- | --- | --- |\n| 0 |  | 0.564 | 0.868 | 0.072 | 0.541 |\n| 1 | ★ | 0.600 | 0.601 | 1.000 | 0.000 |\n| 2 |  | 0.505 | 0.486 | 0.795 | 0.119 |\n| 3 |  | 0.559 | 0.558 | 0.933 | 0.000 |\n| 4 |  | 0.692 | 0.635 | 0.580 | 1.000 |\n| 5 | ★ | 0.832 | 1.000 | 0.546 | 0.839 |\n| 6 |  | 0.156 | 0.000 | 0.000 | 0.780 |\n", "json": "{\n  \"decision_points\": [\n    {\n      \"step_index\": 1,\n      \"text\": \"Может быть достаточно просто поднять TTL кэша в Redis с 60 секунд до 15 минут?\",\n      \"score\": 0.6004934971637129,\n      \"module_scores\": {\n        \"semantic_boundary\": 0.6009869943274259,\n        \"graph_centrality\": 1.0,\n        \"structural_shift\": 0.0\n      },\n      \"metadata\": {\n        \"stage\": \"hypothesis_1\"\n      },\n      \"id\": \"t2\"\n    },\n    {\n      \"step_index\": 5,\n      \"text\": \"Фиксируем архитектуру: оставляем короткий страховочный TTL 5 минут и включаем точечную инвалидацию кэша по событиям Kafka.\",\n      \"score\": 0.8316026114609882,\n      \"module_scores\": {\n        \"semantic_boundary\": 1.0,\n        \"graph_centrality\": 0.5461601694055997,\n        \"structural_shift\": 0.8387728031965416\n      },\n      \"metadata\": {\n        \"stage\": \"decision\"\n      },\n      \"id\": \"t6\"\n    }\n  ],\n  \"compression_ratio\": 0.2857142857142857,\n  \"char_compression_ratio\": 0.29411764705882354,\n  \"total_steps\": 7,\n  \"total_chars\": 680,\n  \"compressed_chars\": 200,\n  \"combined_scores\": [\n    0.5637029102011188,\n    0.6004934971637129,\n    0.5053896447126227,\n    0.5592073233041019,\n    0.6916692265849858,\n    0.8316026114609882,\n    0.1559149117348443\n  ],\n  \"breakdown\": {\n    \"semantic_boundary\": [\n      0.8679639158929252,\n      0.6009869943274259,\n      0.48595375383594247,\n      0.5584686618573675,\n      0.6354802985795774,\n      1.0,\n      0.0\n    ],\n    \"graph_centrality\": [\n      0.0717005464242426,\n      1.0,\n      0.7952869615469703,\n      0.9332433079180609,\n      0.5797635909839899,\n      0.5461601694055997,\n      0.0\n    ],\n    \"structural_shift\": [\n      0.5410539416369176,\n      0.0,\n      0.1191333966528019,\n      0.0,\n      1.0,\n      0.8387728031965416,\n      0.7795745586742215\n    ]\n  }\n}", "ablation": null}, {"key": "ru_index", "title": "4. RU — Индексация и абляция модулей", "subtitle": "Сырой текст (str) • Сравнение полного ансамбля и удаления graph_centrality", "input_mode": "str + ablation", "latency_ms": 6.66, "steps": [{"index": 0, "text": "Нам нужно ускорить индексацию документов в поисковом движке, сейчас полный пересчет занимает 4 часа.", "id": null, "metadata": null}, {"index": 1, "text": "Сначала кажется, что узким местом является чтение файлов с диска, но iostat показывает загрузку всего 12%?", "id": null, "metadata": null}, {"index": 2, "text": "Может быть, проблема в сериализации JSON между воркерами или в однопоточной токенизации текста?", "id": null, "metadata": null}, {"index": 3, "text": "Профилирование показало, что 75% CPU уходит на повторный разбор неизмененных абзацев.", "id": null, "metadata": null}, {"index": 4, "text": "Если добавить кэширование токенизированных чанков по SHA-256 хэшу текста, повторная индексация пропустит неизмененные блоки!", "id": null, "metadata": null}, {"index": 5, "text": "Но кэш в локальной памяти процесса не переживет перезапуск воркера, а Redis может стать узким горлышком по сети.", "id": null, "metadata": null}, {"index": 6, "text": "Решено: храним хэш-кэш токенов в локальном RocksDB на каждом шарде и добавляем инкрементальное обновление по diff.", "id": null, "metadata": null}, {"index": 7, "text": "После выката нужно замерить время инкрементального прогона и размер диска под RocksDB.", "id": null, "metadata": null}], "result": {"decision_points": [{"step_index": 0, "text": "Нам нужно ускорить индексацию документов в поисковом движке, сейчас полный пересчет занимает 4 часа.", "score": 0.698139565889976, "module_scores": {"semantic_boundary": 1.0, "graph_centrality": 0.27912052119073055, "structural_shift": 0.572017047663784}, "metadata": null}, {"step_index": 4, "text": "Если добавить кэширование токенизированных чанков по SHA-256 хэшу текста, повторная индексация пропустит неизмененные блоки!", "score": 0.729767344961055, "module_scores": {"semantic_boundary": 0.5834474751456823, "graph_centrality": 0.8499497471170383, "structural_shift": 0.915293416265512}, "metadata": null}], "compression_ratio": 0.25, "char_compression_ratio": 0.2725060827250608, "total_steps": 8, "total_chars": 822, "compressed_chars": 224, "combined_scores": [0.698139565889976, 0.4928982052125505, 0.40538756020868766, 0.5570217146274696, 0.729767344961055, 0.6245327453449272, 0.6551053660638941, 0.42614954055444954], "breakdown": {"semantic_boundary": [1.0, 0.5609751207270203, 0.7868942324905105, 0.4635266513829895, 0.5834474751456823, 0.4245416363934315, 0.4800716097298564, 0.0], "graph_centrality": [0.27912052119073055, 0.7080354828301346, 0.0, 0.41752796311991613, 0.8499497471170383, 0.8765625634814317, 1.0, 0.9527734385478235], "structural_shift": [0.572017047663784, 0.0, 0.05970221981716216, 1.0, 0.915293416265512, 0.7464657905189096, 0.5753478059948295, 0.7015875449505125]}}, "markdown": "# Decision Points Summary\n\n- **Selected steps:** 2 / 8 (`compression_ratio=0.25`)\n- **Characters retained:** 224 / 822 (`char_ratio=0.27`)\n\n1. **[Step 0]** (score=`0.698`; semantic_boundary=1.00, graph_centrality=0.28, structural_shift=0.57)\n   Нам нужно ускорить индексацию документов в поисковом движке, сейчас полный пересчет занимает 4 часа.\n\n2. **[Step 4]** (score=`0.730`; semantic_boundary=0.58, graph_centrality=0.85, structural_shift=0.92)\n   Если добавить кэширование токенизированных чанков по SHA-256 хэшу текста, повторная индексация пропустит неизмененные блоки!\n\n## Score Breakdown\n\n| Step | Peak | Combined | semantic_boundary | graph_centrality | structural_shift |\n| --- | --- | --- | --- | --- | --- |\n| 0 | ★ | 0.698 | 1.000 | 0.279 | 0.572 |\n| 1 |  | 0.493 | 0.561 | 0.708 | 0.000 |\n| 2 |  | 0.405 | 0.787 | 0.000 | 0.060 |\n| 3 |  | 0.557 | 0.464 | 0.418 | 1.000 |\n| 4 | ★ | 0.730 | 0.583 | 0.850 | 0.915 |\n| 5 |  | 0.625 | 0.425 | 0.877 | 0.746 |\n| 6 |  | 0.655 | 0.480 | 1.000 | 0.575 |\n| 7 |  | 0.426 | 0.000 | 0.953 | 0.702 |\n", "json": "{\n  \"decision_points\": [\n    {\n      \"step_index\": 0,\n      \"text\": \"Нам нужно ускорить индексацию документов в поисковом движке, сейчас полный пересчет занимает 4 часа.\",\n      \"score\": 0.698139565889976,\n      \"module_scores\": {\n        \"semantic_boundary\": 1.0,\n        \"graph_centrality\": 0.27912052119073055,\n        \"structural_shift\": 0.572017047663784\n      },\n      \"metadata\": null\n    },\n    {\n      \"step_index\": 4,\n      \"text\": \"Если добавить кэширование токенизированных чанков по SHA-256 хэшу текста, повторная индексация пропустит неизмененные блоки!\",\n      \"score\": 0.729767344961055,\n      \"module_scores\": {\n        \"semantic_boundary\": 0.5834474751456823,\n        \"graph_centrality\": 0.8499497471170383,\n        \"structural_shift\": 0.915293416265512\n      },\n      \"metadata\": null\n    }\n  ],\n  \"compression_ratio\": 0.25,\n  \"char_compression_ratio\": 0.2725060827250608,\n  \"total_steps\": 8,\n  \"total_chars\": 822,\n  \"compressed_chars\": 224,\n  \"combined_scores\": [\n    0.698139565889976,\n    0.4928982052125505,\n    0.40538756020868766,\n    0.5570217146274696,\n    0.729767344961055,\n    0.6245327453449272,\n    0.6551053660638941,\n    0.42614954055444954\n  ],\n  \"breakdown\": {\n    \"semantic_boundary\": [\n      1.0,\n      0.5609751207270203,\n      0.7868942324905105,\n      0.4635266513829895,\n      0.5834474751456823,\n      0.4245416363934315,\n      0.4800716097298564,\n      0.0\n    ],\n    \"graph_centrality\": [\n      0.27912052119073055,\n      0.7080354828301346,\n      0.0,\n      0.41752796311991613,\n      0.8499497471170383,\n      0.8765625634814317,\n      1.0,\n      0.9527734385478235\n    ],\n    \"structural_shift\": [\n      0.572017047663784,\n      0.0,\n      0.05970221981716216,\n      1.0,\n      0.915293416265512,\n      0.7464657905189096,\n      0.5753478059948295,\n      0.7015875449505125\n    ]\n  }\n}", "ablation": {"removed_scorer": "graph_centrality", "remaining_scorers": ["semantic_boundary", "structural_shift"], "latency_ms": 7.26, "result": {"decision_points": [{"step_index": 0, "text": "Нам нужно ускорить индексацию документов в поисковом движке, сейчас полный пересчет занимает 4 часа.", "score": 0.877719156475367, "module_scores": {"semantic_boundary": 1.0, "structural_shift": 0.572017047663784}, "metadata": null}, {"step_index": 4, "text": "Если добавить кэширование токенизированных чанков по SHA-256 хэшу текста, повторная индексация пропустит неизмененные блоки!", "score": 0.6782606011799195, "module_scores": {"semantic_boundary": 0.5834474751456823, "structural_shift": 0.915293416265512}, "metadata": null}], "compression_ratio": 0.25, "char_compression_ratio": 0.2725060827250608, "total_steps": 8, "total_chars": 822, "compressed_chars": 224, "combined_scores": [0.877719156475367, 0.4006965148050145, 0.579125086012411, 0.6168047509878497, 0.6782606011799195, 0.5165199661435682, 0.5072933800912773, 0.20045358427157503], "breakdown": {"semantic_boundary": [1.0, 0.5609751207270203, 0.7868942324905105, 0.4635266513829895, 0.5834474751456823, 0.4245416363934315, 0.4800716097298564, 0.0], "structural_shift": [0.572017047663784, 0.0, 0.05970221981716216, 1.0, 0.915293416265512, 0.7464657905189096, 0.5753478059948295, 0.7015875449505125]}}}}]}</script>
+  <script>
+    const DATA = JSON.parse(document.getElementById("report-data").textContent);
+    const BASELINE = DATA.meta.pipeline;
+    const BASE_W = DATA.meta.weights;
+
+    let activeCaseIdx = 0;
+    let activeView = "cards";
+    let state = {
+      minScore: BASELINE.min_score,
+      peakDist: BASELINE.peak_distance,
+      wSem: BASE_W.semantic_boundary ?? 0.5,
+      wGraph: BASE_W.graph_centrality ?? 0.3,
+      wStruct: BASE_W.structural_shift ?? 0.2,
+    };
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function isBaselineState() {
+      return (
+        Math.abs(state.minScore - BASELINE.min_score) < 1e-6 &&
+        state.peakDist === BASELINE.peak_distance &&
+        Math.abs(state.wSem - (BASE_W.semantic_boundary ?? 0.5)) < 1e-6 &&
+        Math.abs(state.wGraph - (BASE_W.graph_centrality ?? 0.3)) < 1e-6 &&
+        Math.abs(state.wStruct - (BASE_W.structural_shift ?? 0.2)) < 1e-6
+      );
+    }
+
+    function computeLiveResult(c) {
+      if (isBaselineState()) {
+        return {
+          combined: c.result.combined_scores,
+          peaks: c.result.decision_points.map((d) => d.step_index),
+          isExactPython: true,
+        };
+      }
+      const bd = c.result.breakdown;
+      const n = c.steps.length;
+      const wTotal = Math.max(state.wSem + state.wGraph + state.wStruct, 1e-9);
+      const combined = [];
+      for (let i = 0; i < n; i++) {
+        const s =
+          (state.wSem * (bd.semantic_boundary?.[i] ?? 0) +
+            state.wGraph * (bd.graph_centrality?.[i] ?? 0) +
+            state.wStruct * (bd.structural_shift?.[i] ?? 0)) /
+          wTotal;
+        combined.push(Math.min(1, Math.max(0, s)));
+      }
+
+      // Mirror scipy.signal.find_peaks with edge padding + distance + height + prominence
+      const minV = Math.min(...combined);
+      const padded = [minV - 1e-9, ...combined, minV - 1e-9];
+      const candidates = [];
+      const promMin = BASELINE.prominence || 0;
+      for (let i = 1; i < padded.length - 1; i++) {
+        const isLocalMax = padded[i] > padded[i - 1] && padded[i] >= padded[i + 1];
+        if (isLocalMax && padded[i] >= state.minScore) {
+          let leftMin = padded[i];
+          for (let l = i - 1; l >= 0; l--) {
+            leftMin = Math.min(leftMin, padded[l]);
+            if (padded[l] > padded[i]) break;
+          }
+          let rightMin = padded[i];
+          for (let r = i + 1; r < padded.length; r++) {
+            rightMin = Math.min(rightMin, padded[r]);
+            if (padded[r] > padded[i]) break;
+          }
+          const prom = padded[i] - Math.max(leftMin, rightMin);
+          if (prom >= promMin) {
+            candidates.push({ idx: i - 1, val: padded[i] });
+          }
+        }
+      }
+      candidates.sort((a, b) => b.val - a.val);
+      const kept = [];
+      for (const cand of candidates) {
+        if (kept.every((k) => Math.abs(k - cand.idx) >= state.peakDist)) {
+          kept.push(cand.idx);
+        }
+      }
+      kept.sort((a, b) => a - b);
+      return { combined, peaks: kept, isExactPython: false };
+    }
+
+    function renderHeaderAndKpis() {
+      document.getElementById("header-badges").innerHTML = `
+        <span class="badge accent">preset: ${escapeHtml(DATA.meta.preset)}</span>
+        <span class="badge">${escapeHtml(DATA.meta.model)}</span>
+        <span class="badge">warmup: ${DATA.meta.warmup_ms} ms</span>
+      `;
+      const avgRatio =
+        DATA.cases.reduce((acc, c) => acc + c.result.compression_ratio, 0) / DATA.cases.length;
+      const avgLatency =
+        DATA.cases.reduce((acc, c) => acc + c.latency_ms, 0) / DATA.cases.length;
+      const totalSteps = DATA.cases.reduce((acc, c) => acc + c.result.total_steps, 0);
+      const totalDps = DATA.cases.reduce((acc, c) => acc + c.result.decision_points.length, 0);
+
+      document.getElementById("kpi-grid").innerHTML = `
+        <div class="kpi">
+          <div class="kpi-label">Проверено трейсов</div>
+          <div class="kpi-value">${DATA.cases.length}</div>
+          <div class="kpi-sub">RU и EN, str и TraceDocument</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Выделено Decision Points</div>
+          <div class="kpi-value">${totalDps} / ${totalSteps}</div>
+          <div class="kpi-sub">суммарно по всем примерам</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Среднее сжатие</div>
+          <div class="kpi-value">${(avgRatio * 100).toFixed(0)}%</div>
+          <div class="kpi-sub">доля оставленных шагов</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Скорость на CPU</div>
+          <div class="kpi-value">${avgLatency.toFixed(1)} ms</div>
+          <div class="kpi-sub">в среднем на 1 трейс</div>
+        </div>
+      `;
+    }
+
+    function renderTabs() {
+      const nav = document.getElementById("trace-tabs");
+      nav.innerHTML = DATA.cases
+        .map(
+          (c, i) =>
+            `<button class="tab-btn ${i === activeCaseIdx ? "active" : ""}" data-idx="${i}">
+              ${escapeHtml(c.title)}
+            </button>`
+        )
+        .join("");
+      nav.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeCaseIdx = Number(btn.dataset.idx);
+          renderAll();
+        });
+      });
+    }
+
+    function renderChart(c, live) {
+      const n = c.steps.length;
+      const w = 900;
+      const h = 230;
+      const padL = 42;
+      const padR = 20;
+      const padT = 18;
+      const padB = 30;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+      const xOf = (i) => (n <= 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW);
+      const yOf = (v) => padT + (1 - v) * plotH;
+
+      const buildLine = (arr, color, width, dash = "") => {
+        if (!arr || arr.length === 0) return "";
+        const pts = arr.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+        return `<polyline fill="none" stroke="${color}" stroke-width="${width}" ${
+          dash ? `stroke-dasharray="${dash}"` : ""
+        } points="${pts}" />`;
+      };
+
+      const bd = c.result.breakdown;
+      const peakSet = new Set(live.peaks);
+      const gridLines = [0, 0.25, 0.5, 0.75, 1.0]
+        .map((v) => {
+          const y = yOf(v).toFixed(1);
+          const lblY = (Number(y) + 4).toFixed(1);
+          return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}"
+                    stroke="#334155" stroke-width="1" opacity="0.45" />
+                  <text x="${padL - 8}" y="${lblY}" text-anchor="end"
+                    fill="#94a3b8" font-size="10">${v.toFixed(2)}</text>`;
+        })
+        .join("");
+
+      const thrY = yOf(state.minScore).toFixed(1);
+      const thrLblY = (Number(thrY) - 5).toFixed(1);
+      const thresholdLine = `<line x1="${padL}" y1="${thrY}" x2="${w - padR}" y2="${thrY}"
+        stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="6 4" opacity="0.85" />
+      <text x="${w - padR}" y="${thrLblY}" text-anchor="end"
+        fill="#fcd34d" font-size="10">min_score=${state.minScore.toFixed(2)}</text>`;
+
+      const xLabels = c.steps
+        .map(
+          (s, i) =>
+            `<text x="${xOf(i).toFixed(1)}" y="${
+              h - 8
+            }" text-anchor="middle" fill="${
+              peakSet.has(i) ? "#fcd34d" : "#94a3b8"
+            }" font-size="11" font-weight="${peakSet.has(i) ? "700" : "400"}">S${i}</text>`
+        )
+        .join("");
+
+      const markers = live.combined
+        .map((v, i) => {
+          const cx = xOf(i).toFixed(1);
+          const cy = yOf(v).toFixed(1);
+          if (peakSet.has(i)) {
+            const lblY = (Number(cy) - 11).toFixed(1);
+            return `<circle cx="${cx}" cy="${cy}" r="7"
+                      fill="#f59e0b" stroke="#0f172a" stroke-width="2" />
+                    <text x="${cx}" y="${lblY}" text-anchor="middle"
+                      fill="#fcd34d" font-size="11" font-weight="700">★ ${v.toFixed(2)}</text>`;
+          }
+          return `<circle cx="${cx}" cy="${cy}" r="3.5" fill="#e2e8f0" opacity="0.7" />`;
+        })
+        .join("");
+
+      document.getElementById("chart-container").innerHTML = `
+        <svg class="chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">
+          ${gridLines}
+          ${thresholdLine}
+          ${buildLine(bd.semantic_boundary, "#38bdf8", 1.8, "4 3")}
+          ${buildLine(bd.graph_centrality, "#34d399", 1.8, "2 3")}
+          ${buildLine(bd.structural_shift, "#a78bfa", 1.8, "6 3")}
+          ${buildLine(live.combined, "#f8fafc", 2.8)}
+          ${markers}
+          ${xLabels}
+        </svg>
+      `;
+    }
+
+    function renderSteps(c, live) {
+      const peakSet = new Set(live.peaks);
+      const bd = c.result.breakdown;
+      document.getElementById("steps-count-badge").textContent = `${c.steps.length} шагов`;
+
+      document.getElementById("steps-list").innerHTML = c.steps
+        .map((step, i) => {
+          const isPeak = peakSet.has(i);
+          const sem = bd.semantic_boundary?.[i] ?? 0;
+          const gr = bd.graph_centrality?.[i] ?? 0;
+          const st = bd.structural_shift?.[i] ?? 0;
+          const comb = live.combined[i] ?? 0;
+          const idBadge = step.id ? `<span class="badge">${escapeHtml(step.id)}</span>` : "";
+          const metaBadge = step.metadata
+            ? `<span class="badge">${escapeHtml(JSON.stringify(step.metadata))}</span>`
+            : "";
+
+          return `
+            <div class="step-item ${isPeak ? "is-peak" : ""}">
+              <div class="step-top">
+                <div class="step-meta">
+                  <span class="badge ${isPeak ? "gold" : ""}">${
+            isPeak ? "★ " : ""
+          }Step ${i}</span>
+                  ${idBadge}
+                  ${metaBadge}
+                </div>
+                <span class="badge ${isPeak ? "gold" : ""}">score=${comb.toFixed(3)}</span>
+              </div>
+              <div class="step-text">${escapeHtml(step.text)}</div>
+              <div class="mini-bars">
+                <div class="mini-bar-wrap">
+                  <div class="mini-bar-row">
+                    <span>semantic</span><span>${sem.toFixed(2)}</span>
+                  </div>
+                  <div class="bar-track"><div class="bar-fill" style="width:${(
+                    sem * 100
+                  ).toFixed(0)}%;background:#38bdf8"></div></div>
+                </div>
+                <div class="mini-bar-wrap">
+                  <div class="mini-bar-row"><span>graph</span><span>${gr.toFixed(2)}</span></div>
+                  <div class="bar-track"><div class="bar-fill" style="width:${(
+                    gr * 100
+                  ).toFixed(0)}%;background:#34d399"></div></div>
+                </div>
+                <div class="mini-bar-wrap">
+                  <div class="mini-bar-row"><span>structural</span><span>${st.toFixed(
+                    2
+                  )}</span></div>
+                  <div class="bar-track"><div class="bar-fill" style="width:${(
+                    st * 100
+                  ).toFixed(0)}%;background:#a78bfa"></div></div>
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function buildLiveMarkdown(c, live) {
+      if (live.isExactPython) return c.markdown;
+      const ratio = (live.peaks.length / c.steps.length).toFixed(2);
+      const summaryLine =
+        `- **Selected steps:** ${live.peaks.length} / ${c.steps.length}` +
+        ` (\`compression_ratio=${ratio}\`)`;
+      const lines = [
+        "# Decision Points Summary (Live Preview)",
+        "",
+        summaryLine,
+        "",
+      ];
+      if (live.peaks.length === 0) {
+        lines.push("_No decision points exceeded the selection threshold._");
+      } else {
+        live.peaks.forEach((idx, pos) => {
+          const step = c.steps[idx];
+          const bd = c.result.breakdown;
+          const idTag = step.id ? ` \`${step.id}\`` : "";
+          lines.push(
+            `${pos + 1}. **[Step ${idx}]${idTag}** (score=\`${live.combined[idx].toFixed(
+              3
+            )}\`; semantic_boundary=${(bd.semantic_boundary?.[idx] ?? 0).toFixed(
+              2
+            )}, graph_centrality=${(bd.graph_centrality?.[idx] ?? 0).toFixed(
+              2
+            )}, structural_shift=${(bd.structural_shift?.[idx] ?? 0).toFixed(2)})`
+          );
+          lines.push(`   ${step.text}`);
+          lines.push("");
+        });
+      }
+      return lines.join("\n");
+    }
+
+    function buildLiveJson(c, live) {
+      if (live.isExactPython) return c.json;
+      return JSON.stringify(
+        {
+          decision_points: live.peaks.map((idx) => ({
+            step_index: idx,
+            text: c.steps[idx].text,
+            score: Number(live.combined[idx].toFixed(4)),
+            id: c.steps[idx].id,
+            metadata: c.steps[idx].metadata,
+          })),
+          compression_ratio: Number((live.peaks.length / c.steps.length).toFixed(4)),
+          combined_scores: live.combined.map((v) => Number(v.toFixed(4))),
+        },
+        null,
+        2
+      );
+    }
+
+    function renderOutputPanel(c, live) {
+      const panel = document.getElementById("output-panel");
+      if (activeView === "cards") {
+        if (live.peaks.length === 0) {
+          const thrStr = state.minScore.toFixed(2);
+          panel.innerHTML =
+            `<p class="subtitle">Ни один шаг не превысил порог ` +
+            `<code>min_score=${thrStr}</code>.</p>`;
+        } else {
+          panel.innerHTML = live.peaks
+            .map((idx, pos) => {
+              const step = c.steps[idx];
+              const bd = c.result.breakdown;
+              const idBadge = step.id ? `<span class="badge">${escapeHtml(step.id)}</span>` : "";
+              const metaBadge = step.metadata
+                ? `<span class="badge">${escapeHtml(JSON.stringify(step.metadata))}</span>`
+                : "";
+              return `
+                <div class="dp-card">
+                  <div class="step-top">
+                    <div class="step-meta">
+                      <span class="badge accent">#${pos + 1} • Step ${idx}</span>
+                      ${idBadge}
+                      ${metaBadge}
+                    </div>
+                    <span class="badge gold">score=${live.combined[idx].toFixed(3)}</span>
+                  </div>
+                  <div class="step-text">${escapeHtml(step.text)}</div>
+                  <div class="subtitle" style="font-family:var(--mono);font-size:11px">
+                    semantic=${(bd.semantic_boundary?.[idx] ?? 0).toFixed(2)} |
+                    graph=${(bd.graph_centrality?.[idx] ?? 0).toFixed(2)} |
+                    structural=${(bd.structural_shift?.[idx] ?? 0).toFixed(2)}
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+        }
+      } else if (activeView === "markdown") {
+        panel.innerHTML = `<pre class="code-box">${escapeHtml(buildLiveMarkdown(c, live))}</pre>`;
+      } else {
+        panel.innerHTML = `<pre class="code-box">${escapeHtml(buildLiveJson(c, live))}</pre>`;
+      }
+
+      const abPanel = document.getElementById("ablation-panel");
+      if (!c.ablation) {
+        abPanel.innerHTML = "";
+      } else {
+        const ab = c.ablation;
+        const abSteps = ab.result.decision_points
+          .map(
+            (dp) =>
+              `<li><strong>[Step ${dp.step_index}]</strong> (score=<code>${dp.score.toFixed(
+                3
+              )}</code>): ${escapeHtml(dp.text)}</li>`
+          )
+          .join("");
+        abPanel.innerHTML = `
+          <div class="ablation-box">
+            <div class="step-top">
+              <strong>Проверка модульности: <code>remove_scorer("${escapeHtml(
+                ab.removed_scorer
+              )}")</code></strong>
+              <span class="badge">${ab.latency_ms} ms • сжатие ${(
+          ab.result.compression_ratio * 100
+        ).toFixed(0)}%</span>
+            </div>
+            <div class="subtitle" style="margin-bottom:6px">
+              Оставшиеся модули: <code>${escapeHtml(ab.remaining_scorers.join(", "))}</code>
+            </div>
+            <ul style="margin:0;padding-left:18px;font-size:13px">${abSteps}</ul>
+          </div>
+        `;
+      }
+    }
+
+    function syncControlsUi(live) {
+      document.getElementById("ctrl-min-score").value = state.minScore;
+      document.getElementById("ctrl-peak-dist").value = state.peakDist;
+      document.getElementById("ctrl-w-sem").value = state.wSem;
+      document.getElementById("ctrl-w-graph").value = state.wGraph;
+      document.getElementById("ctrl-w-struct").value = state.wStruct;
+
+      document.getElementById("val-min-score").textContent = state.minScore.toFixed(2);
+      document.getElementById("val-peak-dist").textContent = String(state.peakDist);
+      document.getElementById("val-w-sem").textContent = state.wSem.toFixed(2);
+      document.getElementById("val-w-graph").textContent = state.wGraph.toFixed(2);
+      document.getElementById("val-w-struct").textContent = state.wStruct.toFixed(2);
+
+      document.getElementById("tuning-status").textContent = live.isExactPython
+        ? "Активен точный baseline из Python (TraceCompressor + cointegrated/rubert-tiny2)."
+        : "Режим интерактивного тюнинга: пики пересчитаны в браузере по реальным оценкам модулей.";
+    }
+
+    function renderAll() {
+      const c = DATA.cases[activeCaseIdx];
+      const live = computeLiveResult(c);
+      renderTabs();
+      document.getElementById("case-title").textContent = c.title;
+      document.getElementById("case-subtitle").textContent = c.subtitle;
+      const ratio = live.peaks.length / c.steps.length;
+      document.getElementById("case-badges").innerHTML = `
+        <span class="badge accent">вход: ${escapeHtml(c.input_mode)}</span>
+        <span class="badge gold">${live.peaks.length} / ${c.steps.length} шагов (${(
+        ratio * 100
+      ).toFixed(0)}%)</span>
+        <span class="badge">${c.latency_ms} ms</span>
+      `;
+      syncControlsUi(live);
+      renderChart(c, live);
+      renderSteps(c, live);
+      renderOutputPanel(c, live);
+    }
+
+    document.querySelectorAll(".subtab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeView = btn.dataset.view;
+        document
+          .querySelectorAll(".subtab-btn")
+          .forEach((b) => b.classList.toggle("active", b === btn));
+        renderAll();
+      });
+    });
+
+    document.getElementById("ctrl-min-score").addEventListener("input", (e) => {
+      state.minScore = Number(e.target.value);
+      renderAll();
+    });
+    document.getElementById("ctrl-peak-dist").addEventListener("input", (e) => {
+      state.peakDist = Number(e.target.value);
+      renderAll();
+    });
+    document.getElementById("ctrl-w-sem").addEventListener("input", (e) => {
+      state.wSem = Number(e.target.value);
+      renderAll();
+    });
+    document.getElementById("ctrl-w-graph").addEventListener("input", (e) => {
+      state.wGraph = Number(e.target.value);
+      renderAll();
+    });
+    document.getElementById("ctrl-w-struct").addEventListener("input", (e) => {
+      state.wStruct = Number(e.target.value);
+      renderAll();
+    });
+
+    document.getElementById("reset-btn").addEventListener("click", () => {
+      state = {
+        minScore: BASELINE.min_score,
+        peakDist: BASELINE.peak_distance,
+        wSem: BASE_W.semantic_boundary ?? 0.5,
+        wGraph: BASE_W.graph_centrality ?? 0.3,
+        wStruct: BASE_W.structural_shift ?? 0.2,
+      };
+      renderAll();
+    });
+
+    document.getElementById("copy-btn").addEventListener("click", async () => {
+      const c = DATA.cases[activeCaseIdx];
+      const live = computeLiveResult(c);
+      const text =
+        activeView === "json" ? buildLiveJson(c, live) : buildLiveMarkdown(c, live);
+      try {
+        await navigator.clipboard.writeText(text);
+        const btn = document.getElementById("copy-btn");
+        btn.textContent = "Скопировано!";
+        setTimeout(() => {
+          btn.textContent = "Копировать вывод";
+        }, 1200);
+      } catch (_) {}
+    });
+
+    renderHeaderAndKpis();
+    renderAll();
+  </script>
+</body>
+</html>
