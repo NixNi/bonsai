@@ -18,8 +18,10 @@ _CLAUSE_PUNCT_RE = re.compile(r"[,;:—–()]")
 @dataclass(frozen=True, slots=True)
 class _StepStructuralFeatures:
     token_count: int
+    word_count: int
     char_count: int
     assertion: float
+    is_leadin: bool
 
 
 def _extract_structural_features(texts: list[str]) -> list[_StepStructuralFeatures]:
@@ -28,7 +30,9 @@ def _extract_structural_features(texts: list[str]) -> list[_StepStructuralFeatur
         text = raw.strip()
         tokens = _WORD_TOKEN_RE.findall(text)
         token_count = len(tokens)
+        word_count = len(text.split())
         char_count = len(text)
+        is_leadin = text.endswith(":")
 
         has_question = 1.0 if "?" in text else 0.0
         has_hesitation = (
@@ -39,11 +43,18 @@ def _extract_structural_features(texts: list[str]) -> list[_StepStructuralFeatur
         clause_count = len(_CLAUSE_PUNCT_RE.findall(text))
         clause_density = float(clause_count) / float(max(token_count, 1))
 
-        if (text.endswith(".") or text.endswith("!")) and not (
-            text.endswith("...") or text.endswith("…")
-        ) and "?" not in text:
+        if (
+            not is_leadin
+            and (text.endswith(".") or text.endswith("!"))
+            and not (text.endswith("...") or text.endswith("…"))
+            and "?" not in text
+        ):
             assertive_ending = 1.0
-        elif "?" not in text and not (text.endswith("...") or text.endswith("…")):
+        elif (
+            not is_leadin
+            and "?" not in text
+            and not (text.endswith("...") or text.endswith("…"))
+        ):
             assertive_ending = 0.5
         else:
             assertive_ending = 0.0
@@ -61,8 +72,10 @@ def _extract_structural_features(texts: list[str]) -> list[_StepStructuralFeatur
         features.append(
             _StepStructuralFeatures(
                 token_count=token_count,
+                word_count=word_count,
                 char_count=char_count,
                 assertion=float(assertion),
+                is_leadin=is_leadin,
             )
         )
     return features
@@ -77,15 +90,35 @@ class StructuralShiftScorer(BaseScorer):
     """
 
     name = "structural_shift"
+    supported_kinds = frozenset({"thought"})
 
-    def __init__(self, window_size: int = 3, shift_weight: float = 0.6) -> None:
+    def __init__(
+        self,
+        window_size: int = 3,
+        shift_weight: float = 0.6,
+        min_substantive_words: int = 4,
+    ) -> None:
         if window_size < 1:
             raise ValueError(f"window_size must be >= 1, got {window_size}")
         if not 0.0 <= shift_weight <= 1.0:
             raise ValueError(f"shift_weight must be in [0, 1], got {shift_weight}")
+        if min_substantive_words < 1:
+            raise ValueError(
+                f"min_substantive_words must be >= 1, got {min_substantive_words}"
+            )
 
         self.window_size = int(window_size)
         self.shift_weight = float(shift_weight)
+        self.min_substantive_words = int(min_substantive_words)
+
+    def _apply_filler_damping(self, raw: float, feat: _StepStructuralFeatures) -> float:
+        score = raw
+        if feat.word_count < self.min_substantive_words:
+            scale = (float(feat.word_count) / float(self.min_substantive_words)) ** 1.5
+            score *= scale
+        if feat.is_leadin:
+            score *= 0.25
+        return score
 
     def score(self, ctx: TraceContext) -> np.ndarray:
         """Compute structural shift scores for ``thought`` steps; ``0.0`` for tool steps."""
@@ -103,33 +136,45 @@ class StructuralShiftScorer(BaseScorer):
 
         thought_texts = [ctx.steps[i].text for i in thought_indices]
         features: list[_StepStructuralFeatures] = ctx.get_or_compute(
-            "structural_features::thoughts",
+            "structural_features::thoughts_v2",
             lambda: _extract_structural_features(thought_texts),
         )
 
         scores = np.zeros(n, dtype=np.float64)
         if len(thought_indices) == 1:
-            scores[thought_indices[0]] = features[0].assertion
+            scores[thought_indices[0]] = self._apply_filler_damping(
+                features[0].assertion, features[0]
+            )
             return scores
 
         assertions = np.array([f.assertion for f in features], dtype=np.float64)
         lengths = np.array([float(f.token_count) for f in features], dtype=np.float64)
 
-        scores[thought_indices[0]] = (1.0 - self.shift_weight) * assertions[0]
+        raw0 = (1.0 - self.shift_weight) * assertions[0]
+        scores[thought_indices[0]] = self._apply_filler_damping(raw0, features[0])
         for k in range(1, len(thought_indices)):
+            feat = features[k]
             start = max(0, k - self.window_size)
             mean_assertion_prev = float(np.mean(assertions[start:k]))
             mean_len_prev = float(np.mean(lengths[start:k]))
 
             assertion_jump = max(0.0, float(assertions[k]) - mean_assertion_prev)
-            conciseness = float(
-                np.clip((mean_len_prev - lengths[k]) / (mean_len_prev + 1.0), 0.0, 1.0)
-            )
+            if feat.word_count < self.min_substantive_words:
+                conciseness = 0.0
+            else:
+                conciseness = float(
+                    np.clip(
+                        (mean_len_prev - lengths[k]) / (mean_len_prev + 1.0),
+                        0.0,
+                        1.0,
+                    )
+                )
             shift = 0.6 * assertion_jump + 0.4 * conciseness
-            scores[thought_indices[k]] = (
+            raw_score = (
                 self.shift_weight * shift
                 + (1.0 - self.shift_weight) * float(assertions[k])
             )
+            scores[thought_indices[k]] = self._apply_filler_damping(raw_score, feat)
 
         return scores
 

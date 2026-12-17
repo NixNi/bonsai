@@ -105,6 +105,7 @@ class DataFlowScorer(BaseScorer):
     """
 
     name = "data_flow"
+    supported_kinds = frozenset({"tool_call", "tool_result"})
 
     def __init__(
         self,

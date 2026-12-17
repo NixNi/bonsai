@@ -160,6 +160,7 @@ class NLIDecisionScorer(BaseScorer):
     """Zero-shot NLI scorer estimating whether each step commits to a decision or conclusion."""
 
     name = "nli_decision"
+    supported_kinds = frozenset({"thought"})
 
     def __init__(
         self,

@@ -13,6 +13,7 @@ from trace_compressor import (
     PhaseTransitionScorer,
     SemanticBoundaryScorer,
     StructuralShiftScorer,
+    TraceCompressor,
     TraceContext,
     TraceDocument,
     TraceStep,
@@ -230,3 +231,87 @@ def test_adapted_text_scorers_on_tool_and_hybrid_traces(
     assert np.all(nli.score(pure_tool_ctx) == 0.0)
     assert np.all(struct.score(pure_tool_ctx) == 0.0)
     assert mock_nli_predictor.call_count == 0
+
+
+def test_kind_aware_weights_balances_thoughts_and_tools_in_hybrid() -> None:
+    steps = [
+        TraceStep(kind="thought", text="Initial uncertainty about the config bug?"),
+        TraceStep(kind="tool_call", tool_name="grep_code", tool_args={"q": "cfg"}),
+        TraceStep(
+            kind="thought",
+            text="Root cause confirmed: invalid timeout configuration in yaml.",
+        ),
+        TraceStep(kind="tool_call", tool_name="edit_file", tool_args={"path": "cfg.py"}),
+    ]
+    compressor = TraceCompressor(
+        scorers=[
+            (StructuralShiftScorer(), 0.5),
+            (PhaseTransitionScorer(), 0.5),
+        ],
+        min_score=0.5,
+        kind_aware_weights=True,
+    )
+    res = compressor.compress(TraceDocument(steps=steps))
+    # Thought step 2 should normalize over thought-only weight (0.5) and reach 1.0,
+    # rather than being capped at 0.50 as it would without kind-aware renormalization.
+    assert res.combined_scores[2] == pytest.approx(1.0)
+    assert res.combined_scores[3] == pytest.approx(1.0)
+
+
+def test_phase_transition_browser_and_shell_command_classification() -> None:
+    steps = [
+        TraceStep(kind="tool_call", tool_name="browser_navigate", tool_args={"url": "a"}),
+        TraceStep(kind="tool_call", tool_name="browser_snapshot", tool_args={}),
+        TraceStep(kind="tool_call", tool_name="browser_click", tool_args={"ref": "e1"}),
+        TraceStep(kind="tool_call", tool_name="browser_vision", tool_args={"q": "check"}),
+        TraceStep(kind="tool_call", tool_name="terminal", tool_args={"command": "ls -la"}),
+        TraceStep(
+            kind="tool_call",
+            tool_name="terminal",
+            tool_args={"command": "mkdir -p build"},
+        ),
+        TraceStep(
+            kind="tool_call",
+            tool_name="terminal",
+            tool_args={"command": "pytest -q tests/"},
+        ),
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scores = PhaseTransitionScorer(entry_score=0.25).score(ctx)
+
+    assert scores[0] == pytest.approx(0.25)  # entry explore
+    assert scores[1] == 0.0  # snapshot is explore -> no transition
+    assert scores[2] == pytest.approx(1.0)  # explore -> mutate (click)
+    assert scores[3] == pytest.approx(0.9)  # mutate -> verify (vision)
+    assert scores[4] == pytest.approx(0.75)  # verify -> explore (terminal ls)
+    assert scores[5] == pytest.approx(1.0)  # explore -> mutate (terminal mkdir)
+    assert scores[6] == pytest.approx(0.9)  # mutate -> verify (terminal pytest)
+
+
+def test_loop_and_pivot_suppresses_err_retries_and_rewards_recovery() -> None:
+    steps = [
+        TraceStep(kind="tool_call", tool_name="edit", tool_args={"line": "10"}, status="error"),
+        TraceStep(kind="tool_call", tool_name="edit", tool_args={"line": "10"}, status="error"),
+        TraceStep(kind="tool_call", tool_name="edit", tool_args={"line": "10"}, status="ok"),
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scores = LoopAndPivotScorer().score(ctx)
+
+    assert scores[0] == 0.0
+    assert scores[1] == 0.0  # failing retry must NOT get pivot/exit boost
+    assert scores[2] >= 0.9  # non-error recovery gets rewarded
+
+
+def test_structural_shift_damps_leadins_and_short_fillers() -> None:
+    steps = [
+        "Wait, could this be a slow query or a missing index in Postgres...?",
+        "Let me think.",
+        "So the formula is:",
+        "Use a composite index on user_id and created_at.",
+    ]
+    ctx = TraceContext(TraceDocument.from_steps(steps))
+    scores = StructuralShiftScorer().score(ctx)
+
+    assert scores[3] > scores[1]
+    assert scores[3] > scores[2]
+

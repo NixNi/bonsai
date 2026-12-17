@@ -35,6 +35,20 @@ _EXPLORE_TOKENS = frozenset(
         "status",
         "head",
         "tail",
+        "navigate",
+        "snapshot",
+        "scroll",
+        "back",
+        "screenshot",
+        "browse",
+        "visit",
+        "crawl",
+        "scrape",
+        "extract",
+        "recall",
+        "memory",
+        "session",
+        "history",
     }
 )
 _MUTATE_TOKENS = frozenset(
@@ -64,6 +78,19 @@ _MUTATE_TOKENS = frozenset(
         "mv",
         "rename",
         "save",
+        "click",
+        "type",
+        "fill",
+        "select",
+        "submit",
+        "press",
+        "upload",
+        "download",
+        "schedule",
+        "send",
+        "todo",
+        "plan",
+        "delegate",
     }
 )
 _VERIFY_TOKENS = frozenset(
@@ -85,7 +112,40 @@ _VERIFY_TOKENS = frozenset(
         "ruff",
         "bench",
         "benchmark",
+        "vision",
     }
+)
+_SHELL_TOOLS = frozenset(
+    {
+        "terminal",
+        "bash",
+        "shell",
+        "sh",
+        "zsh",
+        "cmd",
+        "exec",
+        "run_command",
+        "execute_command",
+    }
+)
+_SHELL_VERIFY_RE = re.compile(
+    r"(?:\bpytest\b|\bunittest\b|\bnpm\s+(?:run\s+)?test|\byarn\s+test|\bpnpm\s+test"
+    r"|\bgo\s+test\b|\bcargo\s+test\b|\bjest\b|\bvitest\b|\bmocha\b|\bruff\b"
+    r"|\bflake8\b|\bmypy\b|\beslint\b|\btsc\b|\ball\.bash\b|\bmake\s+(?:test|check)\b"
+    r"|\bpython3?\b)",
+    re.IGNORECASE,
+)
+_SHELL_MUTATE_RE = re.compile(
+    r"(?:\bgit\s+(?:commit|push|apply)\b|\bpatch\b|\bsed\s+-i\b|\brm\b|\bmv\b"
+    r"|\bcp\b|\bmkdir\b|\btouch\b|\bnpm\s+install\b|\bpip\s+install\b"
+    r"|\buv\s+pip\s+install\b|\bchmod\b)",
+    re.IGNORECASE,
+)
+_SHELL_EXPLORE_RE = re.compile(
+    r"(?:\bls\b|\bpwd\b|\bcd\b|\bcat\b|\bhead\b|\btail\b|\bgrep\b|\brg\b|\bfind\b"
+    r"|\bwc\b|\bgit\s+(?:log|status|diff|remote|branch)\b|\bwhich\b|\benv\b"
+    r"|\bcurl\b|\btree\b|\bstat\b)",
+    re.IGNORECASE,
 )
 _DEFAULT_TRANSITION_WEIGHTS: dict[str, float] = {
     "explore->mutate": 1.0,
@@ -102,6 +162,27 @@ _SEP_SPLIT_RE = re.compile(r"[_\-./:\s]+")
 def _tokenize_tool_name(tool_name: str) -> list[str]:
     spaced = _CAMEL_BOUNDARY_RE.sub(r"\1 \2", tool_name.strip())
     return [tok.lower() for tok in _SEP_SPLIT_RE.split(spaced) if tok]
+
+
+def _classify_shell_command(tool_args: dict[str, Any] | None) -> str:
+    if not tool_args:
+        return "other"
+    cmd_text = ""
+    for key in ("command", "cmd", "script", "code"):
+        val = tool_args.get(key)
+        if isinstance(val, str) and val.strip():
+            cmd_text = val
+            break
+    if not cmd_text:
+        return "other"
+
+    if _SHELL_VERIFY_RE.search(cmd_text):
+        return "verify"
+    if _SHELL_MUTATE_RE.search(cmd_text):
+        return "mutate"
+    if _SHELL_EXPLORE_RE.search(cmd_text):
+        return "explore"
+    return "other"
 
 
 def classify_tool_phase(
@@ -130,6 +211,27 @@ def classify_tool_phase(
     return "other"
 
 
+def classify_step_phase(
+    tool_name: str | None,
+    tool_args: dict[str, Any] | None = None,
+    phase_mapping: dict[str, str] | None = None,
+) -> str:
+    """Classify a tool step using ``phase_mapping``, shell commands, and tool name."""
+    if not tool_name or not tool_name.strip():
+        return "other"
+
+    normalized = tool_name.strip().lower()
+    if phase_mapping and normalized in phase_mapping:
+        return phase_mapping[normalized]
+
+    if normalized in _SHELL_TOOLS:
+        shell_phase = _classify_shell_command(tool_args)
+        if shell_phase != "other":
+            return shell_phase
+
+    return classify_tool_phase(tool_name, phase_mapping)
+
+
 @register_scorer
 class PhaseTransitionScorer(BaseScorer):
     """Highlights phase transitions in agent tool usage (explore -> mutate -> verify).
@@ -139,6 +241,7 @@ class PhaseTransitionScorer(BaseScorer):
     """
 
     name = "phase_transition"
+    supported_kinds = frozenset({"tool_call", "tool_result"})
 
     def __init__(
         self,
@@ -161,9 +264,9 @@ class PhaseTransitionScorer(BaseScorer):
 
     def _cache_key(self) -> str:
         if not self.phase_mapping:
-            return "tool_phases::default"
+            return "tool_phases::v2::default"
         sig = ",".join(f"{k}={v}" for k, v in sorted(self.phase_mapping.items()))
-        return f"tool_phases::{sig}"
+        return f"tool_phases::v2::{sig}"
 
     def score(self, ctx: TraceContext) -> np.ndarray:
         """Score tool steps by phase transitions."""
@@ -174,7 +277,7 @@ class PhaseTransitionScorer(BaseScorer):
         phases: list[str | None] = ctx.get_or_compute(
             self._cache_key(),
             lambda: [
-                classify_tool_phase(step.tool_name, self.phase_mapping)
+                classify_step_phase(step.tool_name, step.tool_args, self.phase_mapping)
                 if step.kind != "thought" and step.tool_name
                 else None
                 for step in ctx.steps

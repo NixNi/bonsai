@@ -65,6 +65,7 @@ class DecisionPipeline:
         prominence: float | None = None,
         normalization: Literal["minmax", "zscore"] = "minmax",
         include_edges: bool = True,
+        kind_aware_weights: bool = True,
     ) -> None:
         if peak_distance < 1:
             raise ValueError(f"peak_distance must be >= 1, got {peak_distance}")
@@ -82,11 +83,15 @@ class DecisionPipeline:
         self.prominence = float(prominence) if prominence is not None else None
         self.normalization: Literal["minmax", "zscore"] = normalization
         self.include_edges = bool(include_edges)
+        self.kind_aware_weights = bool(kind_aware_weights)
 
     def aggregate(
         self,
         raw_scores: dict[str, np.ndarray],
         weights: dict[str, float],
+        *,
+        step_kinds: Sequence[str] | None = None,
+        scorer_kinds: dict[str, frozenset[str] | None] | None = None,
     ) -> tuple[dict[str, np.ndarray], np.ndarray]:
         """Normalize module outputs into [0, 1] and compute weighted ensemble scores."""
         if not raw_scores:
@@ -100,6 +105,53 @@ class DecisionPipeline:
         first_arr = next(iter(raw_scores.values()))
         n = first_arr.shape[0]
         combined = np.zeros(n, dtype=np.float64)
+
+        use_kind_aware = (
+            self.kind_aware_weights
+            and step_kinds is not None
+            and scorer_kinds is not None
+        )
+        if use_kind_aware:
+            denom = np.zeros(n, dtype=np.float64)
+            for name, scores in raw_scores.items():
+                supported = scorer_kinds.get(name) if scorer_kinds is not None else None
+                if supported is None:
+                    mask = np.ones(n, dtype=bool)
+                else:
+                    mask = np.array(
+                        [k in supported for k in step_kinds],  # type: ignore[union-attr]
+                        dtype=bool,
+                    )
+                normed = np.zeros(n, dtype=np.float64)
+                if np.any(mask):
+                    normed[mask] = normalize_scores(
+                        scores[mask], method=self.normalization
+                    )
+                    w = float(weights[name])
+                    combined[mask] += w * normed[mask]
+                    denom[mask] += w
+                breakdown[name] = normed
+
+            valid = denom > 1e-12
+            combined[valid] /= denom[valid]
+            combined[~valid] = 0.0
+
+            has_thought = any(k == "thought" for k in step_kinds)
+            has_tool = any(k != "thought" for k in step_kinds)
+            if has_thought and has_tool:
+                for group in (
+                    frozenset({"thought"}),
+                    frozenset({"tool_call", "tool_result"}),
+                ):
+                    group_mask = np.array([k in group for k in step_kinds], dtype=bool)
+                    if int(np.sum(group_mask)) >= 2:
+                        sub = combined[group_mask]
+                        if float(np.ptp(sub)) > 1e-12:
+                            combined[group_mask] = normalize_scores(
+                                sub, method=self.normalization
+                            )
+
+            return breakdown, np.clip(combined, 0.0, 1.0)
 
         for name, scores in raw_scores.items():
             normed = normalize_scores(scores, method=self.normalization)
@@ -149,6 +201,7 @@ class TraceCompressor:
         prominence: float | None = None,
         normalization: Literal["minmax", "zscore"] = "minmax",
         include_edges: bool = True,
+        kind_aware_weights: bool = True,
         splitter: Callable[[str], list[str]] | None = None,
     ) -> None:
         self._scorers: dict[str, tuple[BaseScorer, float]] = {}
@@ -159,6 +212,7 @@ class TraceCompressor:
             prominence=prominence,
             normalization=normalization,
             include_edges=include_edges,
+            kind_aware_weights=kind_aware_weights,
         )
 
         initial = (
@@ -294,6 +348,7 @@ class TraceCompressor:
             prominence=pipeline_cfg.get("prominence", None),
             normalization=pipeline_cfg.get("normalization", "minmax"),
             include_edges=pipeline_cfg.get("include_edges", True),
+            kind_aware_weights=pipeline_cfg.get("kind_aware_weights", True),
         )
 
     def _coerce_document(
@@ -360,7 +415,17 @@ class TraceCompressor:
             raw_scores[name] = arr
             weights[name] = weight
 
-        breakdown, combined_scores = self.pipeline.aggregate(raw_scores, weights)
+        step_kinds = [step.kind for step in doc.steps]
+        scorer_kinds = {
+            name: getattr(scorer, "supported_kinds", None)
+            for name, (scorer, _) in self._scorers.items()
+        }
+        breakdown, combined_scores = self.pipeline.aggregate(
+            raw_scores,
+            weights,
+            step_kinds=step_kinds,
+            scorer_kinds=scorer_kinds,
+        )
         peak_indices = self.pipeline.select_peaks(combined_scores)
 
         decision_points: list[DecisionPoint] = []

@@ -16,6 +16,7 @@ class BaseScorer(ABC):
     """Abstract base class for all step-level decision-point scorers."""
 
     name: str = "base"
+    supported_kinds: frozenset[str] | None = None
 
     @abstractmethod
     def score(self, ctx: TraceContext) -> np.ndarray:
